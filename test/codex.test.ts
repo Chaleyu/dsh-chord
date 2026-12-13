@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
-import { Context } from '@deepseek-ai/cordis';
+import { Context, Service } from '@deepseek-ai/cordis';
 import { createToolResultMessage, createAssistantMessage, LlmRuntime, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { CodexAdapter, registerCodex } from '../dist/codex/provider.js';
 import { resolveBridgeConfig, Semaphore } from '../dist/core.js';
@@ -269,4 +269,28 @@ test('command approval discloses network and extra permissions in both languages
   assert.equal(prompts.length, 2);
   assert.match(prompts[0]!, /沙箱外.*工作目录.*命令.*附加权限.*网络访问.*请求原因/s);
   for (const text of prompts) assert.match(text, /echo ok.*enabled.*example.invalid.*test/s);
+});
+
+test('traced Cordis approval services survive proxy changes but not disposal during approval', async t => {
+  const ctx = new Context();
+  const agent = { id: sessionId };
+  ctx.provide('agents', { get: () => agent });
+  let disposeOnRequest = false;
+  class ApprovalService extends Service {
+    constructor(scope: Context) { super(scope, 'approval'); }
+    async request() {
+      if (disposeOnRequest) handle.dispose();
+      return 'allowed-once';
+    }
+  }
+  const handle = ctx.plugin(ApprovalService);
+  t.after(() => handle.dispose());
+  await new Promise(resolve => setImmediate(resolve));
+  const ask = hostApproval(ctx, { provider, model, sessionId, messages: [user('patch')] });
+  assert.ok(ask);
+  const signal = new AbortController().signal;
+  assert.equal(await ask('codex_apply_patch', 'test', signal), true);
+  disposeOnRequest = true;
+  assert.equal(await ask('codex_apply_patch', 'test', signal), false);
+  assert.equal(await ask('codex_apply_patch', 'test', signal), false);
 });

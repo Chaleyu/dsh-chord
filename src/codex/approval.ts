@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { Context } from '@deepseek-ai/cordis';
+import { symbols, type Context } from '@deepseek-ai/cordis';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { record } from '../acp-wire.js';
 import { waitWithSignal } from '../concurrency.js';
@@ -9,16 +9,22 @@ type Dict = Record<string, unknown>;
 type ApprovalText = { en: string; zh: string };
 export type Approval = (toolName: string, reason: string, signal: AbortSignal, displayReason?: ApprovalText) => Promise<boolean>;
 
+function identity(value: object | undefined): unknown {
+  return value && (Reflect.get(value, symbols.original) ?? value);
+}
+
 export function hostApproval(ctx: Context, options: GenerateOptions): Approval | undefined {
   if (!options.sessionId || options.purpose !== undefined) return;
   const agent = ctx.get('agents')?.get(options.sessionId);
   const approval = ctx.get('approval');
   if (!agent || !approval) return;
+  const isCurrent = () => identity(ctx.get('agents')?.get(agent.id)) === identity(agent) &&
+    identity(ctx.get('approval')) === identity(approval);
   return async (toolName, reason, signal, displayReason) => {
-    if (ctx.get('agents')?.get(agent.id) !== agent || ctx.get('approval') !== approval) return false;
+    if (!isCurrent() || signal.aborted) return false;
     const request = { agent, toolName, reason, signal, displayReason };
     const decision = await approval.request(request);
-    return decision === 'allowed-once' && !signal.aborted && ctx.get('approval') === approval && ctx.get('agents')?.get(agent.id) === agent;
+    return decision === 'allowed-once' && !signal.aborted && isCurrent();
   };
 }
 
