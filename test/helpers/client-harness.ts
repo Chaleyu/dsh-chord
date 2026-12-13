@@ -22,7 +22,7 @@ interface Options {
 
 export type ElementStub = { type: Component; props: SlotProps; children: any[] };
 type Component = (props: SlotProps) => ElementStub;
-type Entry = { name: string; id?: string; key?: string; inject?(id: string): SlotProps };
+type Entry = { select?(owner: SlotProps): unknown; name: string; id?: string; key?: string; inject?(id: string): SlotProps };
 type Registration = Entry & { Component: Component; live: boolean };
 type LoaderEntry = {
   id: string;
@@ -135,6 +135,7 @@ export async function mountClientBundle(file: URL, options: Options = {}) {
   const dockListeners = new Set<() => void>();
   const ctx = {
     slots: {
+      factory: (name: string) => name === 'conversation.approval.card' ? {} : undefined,
       entries(name: string) {
         return [
           ...(options.dockEntries ?? []),

@@ -745,3 +745,29 @@ test('Timeline shares the capsule row and keeps native session props across relo
   }
   assert.deepEqual(bundle.failures, []);
 });
+
+test('Codex approvals keep native decisions and show multiline details only for Chord requests', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root), {});
+  const seat = bundle.registered.find(e => e.name === 'conversation.composer');
+  assert.ok(seat?.select);
+  const decisions: string[] = [];
+  const entry = {
+    key: 'approval:1', kind: 'approval', callId: 'codex-native-12', toolName: 'codex_apply_patch',
+    displayReason: { zh: '文件修改\n修改 a.txt\n-old\n+new', en: 'Edit\nEdit a.txt\n-old\n+new' },
+    answerable: true, answer: async (value: string) => { decisions.push(value); },
+  };
+  assert.equal(seat.select({ pendingInteraction: { ...entry, toolName: 'bash' } }), null);
+  assert.equal(seat.select({ pendingInteraction: { ...entry, callId: 'other' } }), null);
+  const matched = seat.select({ pendingInteraction: entry });
+  assert.equal(matched, entry);
+  bundle.window.document.documentElement.lang = 'zh-CN';
+  const wrapper = seat.Component({ matched, renderFactorySlot: (name: string, props: SlotProps) => ({ name, props }) });
+  const card = wrapper.children[0];
+  assert.equal(card.name, 'conversation.approval.card');
+  assert.equal(card.props.title, '文件修改');
+  assert.equal(card.props.description, '修改 a.txt\n-old\n+new');
+  assert.equal(card.props.canAnswer(), true);
+  assert.deepEqual(decisions, []);
+  await card.props.onReject();
+  assert.deepEqual(decisions, ['rejected']);
+});

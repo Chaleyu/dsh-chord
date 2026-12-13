@@ -1,3 +1,4 @@
+import { registerApproval, type ApprovalContext } from './approval';
 import { CURRENCY_PREF, displayCurrency } from './exchange';
 import type { ReactNode } from 'react';
 import type {
@@ -15,7 +16,7 @@ type Agent = { id: string; name: string; provider: string };
 type FormScope = { configForms: { get(id: string): SettingsFormScope<unknown> | undefined } };
 type Projection = SettingsFormShell & { fields: Record<(typeof FIELDS)[number], SettingsFieldState> };
 type PageProps = SettingsFormActions & { useAcpConfig?<T>(select: (value: Projection) => T): T };
-export interface SettingsContext {
+export type SettingsContext = ApprovalContext & {
   inject(services: string[], run: (scope: FormScope) => () => void): unknown;
   effect(setup: () => () => void, name: string): unknown;
   slots: {
@@ -404,6 +405,7 @@ function factory(require: RequireModule) {
   }
 
   const CSS = [
+    '.chord-approval{display:contents}.chord-approval [data-approval-scroll] p{white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,monospace;tab-size:4}',
     '.acpb-root{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}',
     '.acpb-section{display:flex;flex-direction:column;min-width:0}',
     '.acpb-sectionTitle{margin:0 0 8px;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}',
@@ -435,6 +437,11 @@ function factory(require: RequireModule) {
   }
 
   function apply(ctx: SettingsContext) {
+    try {
+      registerApproval(ctx, require, () => pickCopy() === COPY.zh);
+    } catch (error) {
+      console.warn('dsh-chord: using native approval layout', error);
+    }
     let controller: ReturnType<typeof createConfigController> = null;
     if (typeof ctx.inject === 'function') {
       ctx.inject(['configForms'], (scope) => {
