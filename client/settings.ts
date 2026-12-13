@@ -36,12 +36,12 @@ function factory(require: RequireModule) {
   type CopyProps = { t: ReturnType<typeof pickCopy> };
   const inject = ['slots'];
 
-  const SECTION_ID = 'acp-bridge';
+  const SECTION_ID = 'dsh-chord';
 
   const AGENTS_ROUTE = '/api/dsh-chord/agents';
 
-  const PICKER_PREF = 'acp-bridge:model-picker';
-  const QUOTA_PREF = 'acp-bridge:sidebar-quota';
+  const PICKER_PREF = 'dsh-chord:model-picker';
+  const QUOTA_PREF = 'dsh-chord:sidebar-quota';
 
   const h = React.createElement;
 
@@ -49,7 +49,7 @@ function factory(require: RequireModule) {
     zh: {
       label: 'DSH Chord',
       bridgeConfigTitle: '桥接配置',
-      poolSize: ['并发上限', '所有 ACP 后端共享，可设为 1 至 8。'],
+      poolSize: ['并发上限', '所有本地后端共享，可设为 1 至 8。'],
       idleMinutes: ['空闲回收（分钟）', '超过此时间后关闭空闲会话，填 0 保持常驻。'],
       unavailable: '当前部署没有提供该配置命名空间。',
       readOnly: '该部署的设置为只读。',
@@ -59,9 +59,9 @@ function factory(require: RequireModule) {
       reset: '恢复默认',
       overridden: '已覆盖',
       invalidNumber: '请输入数字，留空表示使用默认值。',
-      agentsTitle: '本地 ACP Agent',
+      agentsTitle: '本地模型提供方',
       agentsRefresh: '重试',
-      agentsEmpty: '当前没有已挂载的 ACP 提供方。',
+      agentsEmpty: '当前没有已挂载的本地 提供方。',
       agentsError: '无法加载已挂载的提供方',
       loading: '加载中…',
       composerGroup: '输入区',
@@ -81,7 +81,7 @@ function factory(require: RequireModule) {
     en: {
       label: 'DSH Chord',
       bridgeConfigTitle: 'Bridge settings',
-      poolSize: ['Concurrency limit', 'Allow 1 to 8 simultaneous requests across all ACP backends.'],
+      poolSize: ['Concurrency limit', 'Allow 1 to 8 simultaneous requests across all local backends.'],
       idleMinutes: ['Idle timeout (minutes)', 'Close idle sessions after this interval. Set to 0 to keep them open.'],
       unavailable: 'This deployment does not serve that configuration namespace.',
       readOnly: 'Settings are read-only on this deployment.',
@@ -91,9 +91,9 @@ function factory(require: RequireModule) {
       reset: 'Reset to default',
       overridden: 'Overridden',
       invalidNumber: 'Enter a number, or leave it empty for the default.',
-      agentsTitle: 'Local ACP agents',
+      agentsTitle: 'Local providers',
       agentsRefresh: 'Retry',
-      agentsEmpty: 'No ACP providers are mounted.',
+      agentsEmpty: 'No local providers are mounted.',
       agentsError: 'Could not load mounted providers',
       loading: 'Loading…',
       composerGroup: 'Composer',

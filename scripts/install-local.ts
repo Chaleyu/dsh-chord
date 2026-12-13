@@ -18,16 +18,22 @@ const legacyUrls = ['dsh-agy-bridge', legacy].map(repo => 'git+https://github.co
 const migrate = existsSync(oldManifest) && legacyUrls.includes(JSON.parse(readFileSync(oldManifest, 'utf8')).repository?.url);
 
 function migrateOverrides(source: string): string {
-  if (!source.includes(legacy)) return source;
+  if (!source.includes('acp-bridge')) return source;
   const doc = parseDocument(source);
   if (doc.errors.length) throw doc.errors[0];
   if (!isSeq(doc.contents)) return source;
-  for (const row of [...doc.contents.items].reverse()) {
-    if (!isMap(row) || row.getIn(['id']) !== 'acp-bridge' || row.has('insert')) continue;
+  const edits: Array<[number, number, string]> = [];
+  for (const row of doc.contents.items) {
+    if (!isMap(row) || row.has('insert')) continue;
+    const id = row.getIn(['id'], true);
     const name = row.getIn(['name'], true);
-    if (!isScalar(name) || name.value !== legacy || !name.range) continue;
-    const [start, end] = name.range;
-    source = source.slice(0, start) + source.slice(start, end).replace(legacy, NAME) + source.slice(end);
+    if (!isScalar(id) || !id.range || id.value !== 'acp-bridge') continue;
+    if (name !== undefined && (!isScalar(name) || (name.value !== legacy && name.value !== NAME))) continue;
+    edits.push([id.range[0], id.range[1], 'acp-bridge']);
+    if (isScalar(name) && name.value === legacy && name.range) edits.push([name.range[0], name.range[1], legacy]);
+  }
+  for (const [start, end, key] of edits.sort((a, b) => b[0] - a[0])) {
+    source = source.slice(0, start) + source.slice(start, end).replace(key, NAME) + source.slice(end);
   }
   return source;
 }
@@ -40,7 +46,7 @@ pkg.dependencies[NAME] = 'file:' + tarball;
 const bundles = pkg.dsh?.profile?.bundles;
 if (!Array.isArray(bundles)) throw new Error('profile package.json has no dsh.profile.bundles');
 const patch = join(profileDir, 'cordis.patch.yml');
-const previous = migrate && existsSync(patch) ? readFileSync(patch, 'utf8') : '';
+const previous = existsSync(patch) ? readFileSync(patch, 'utf8') : '';
 const updated = migrateOverrides(previous);
 const archive = JSON.parse(execFileSync('/usr/bin/tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }));
 if (archive.name !== NAME) throw new Error('Expected a dsh-chord package');

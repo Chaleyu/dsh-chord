@@ -1,0 +1,45 @@
+#!/usr/bin/env -S node --experimental-strip-types
+import { appendFileSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+
+if (process.argv[2] !== 'app-server') throw new Error('expected app-server');
+const send = (frame: object) => console.log(JSON.stringify(frame));
+let threadId = '';
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  const reply = (result: object) => send({ id, result });
+  if (method === 'initialize') reply({ userAgent: 'fixture' });
+  else if (method === 'model/list') {
+    const model = params.cursor ? 'large' : 'small';
+    reply({ data: [{ model, displayName: model, supportedReasoningEfforts: [
+      { reasoningEffort: 'low' }, { reasoningEffort: 'high' },
+    ], defaultReasoningEffort: 'low' }, { model: 'hidden', hidden: true }], nextCursor: params.cursor ? null : 'more' });
+  } else if (method?.startsWith('thread/') || method?.startsWith('turn/')) {
+    appendFileSync('calls.jsonl', line + '\n');
+    if (method === 'thread/start') {
+      threadId = randomUUID();
+      reply({ thread: { id: threadId, ephemeral: params.ephemeral } });
+    } else if (method === 'thread/resume') {
+      threadId = params.threadId;
+      if (!existsSync(threadId)) send({ id, error: { code: -32600, message: 'no rollout found for thread id ' + threadId } });
+      else reply({ thread: { id: threadId, turns: [] } });
+    } else if (method === 'thread/turns/list') {
+      reply({ data: [JSON.parse(readFileSync(threadId, 'utf8'))] });
+    } else if (method === 'turn/start') {
+      const turn = { id: randomUUID(), status: 'completed' };
+      const base = { threadId, turnId: turn.id, itemId: 'a' };
+      send({ method: 'item/agentMessage/delta', params: { ...base, threadId: 'unrelated', delta: 'ignore' } });
+      reply({ turn });
+      if (params.input[0].text === 'wait') {
+        send({ method: 'item/agentMessage/delta', params: { ...base, delta: 'pending' } });
+        continue;
+      }
+      if (params.input[0].text === 'fail') turn.status = 'failed';
+      writeFileSync(threadId, JSON.stringify(turn));
+      send({ method: 'item/agentMessage/delta', params: { ...base, delta: 'hello' } });
+      send({ method: 'item/completed', params: { ...base, item: { id: 'a', type: 'agentMessage', text: 'hello' } } });
+      send({ method: 'turn/completed', params: { threadId, turn } });
+    } else if (method === 'turn/interrupt') reply({});
+  }
+}

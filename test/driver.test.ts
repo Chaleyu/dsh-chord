@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AgyModelCatalog } from '../dist/catalog.js';
 import { agyDriver } from '../dist/drivers/agy.js';
-import { createGenericAcpDriver } from '../dist/drivers/generic.js';
+
 
 const AUTH_KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'AGY_ADC_AUTH', 'DSH_AGY_LOCAL_KEY'];
 const PROXY_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy'];
@@ -107,60 +107,4 @@ test('agy driver normalizes the ACP capability handshake', () => {
     }),
     { protocolVersion: 1, image: true, loadSession: true, systemPromptAppend: false },
   );
-});
-
-test('a generic ACP driver keeps the argv the backend expects', () => {
-  const headless = createGenericAcpDriver({
-    id: 'codex',
-    displayName: 'Codex CLI',
-    binaryPath: '/opt/homebrew/bin/codex-acp',
-    argv: [],
-    pluginVersion: '0.0.0-test',
-  });
-  assert.equal(headless.sanitizeEnv({ CODEX_PATH: '/custom/codex' }).CODEX_PATH, '/custom/codex');
-  assert.deepEqual(headless.acpArgv(), []);
-  assert.deepEqual(headless.acpArgv(['--verbose']), ['--verbose']);
-  assert.equal(headless.id, 'codex');
-  assert.equal(headless.tempDirPrefix, 'dsh-chord-codex-');
-
-  const subcommand = createGenericAcpDriver({
-    id: 'gemini',
-    displayName: 'Gemini CLI',
-    binaryPath: '/opt/homebrew/bin/gemini',
-    argv: ['--experimental-acp'],
-    pluginVersion: '0.0.0-test',
-  });
-  const models = [{ modelId: 'gpt-6.3-astra', name: '6.3 Astra' }, { modelId: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' }];
-  assert.deepEqual(headless.listModels(models).map(entry => entry.name), ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
-  assert.deepEqual(subcommand.listModels(models).map(entry => entry.name), models.map(model => model.name));
-  assert.deepEqual(subcommand.acpArgv(), ['--experimental-acp']);
-  assert.deepEqual(subcommand.sessionProcessArgs(true), []);
-});
-
-test('a generic ACP driver is direct unless a proxy is configured', () => {
-  const driver = createGenericAcpDriver({
-    id: 'opencode',
-    displayName: 'opencode',
-    binaryPath: '/usr/local/bin/opencode',
-    argv: [],
-    pluginVersion: '0.0.0-test',
-  });
-  const direct = driver.sanitizeEnv({ PATH: '/usr/bin', KEEP: 'yes' });
-  assert.equal(direct.KEEP, 'yes');
-  assert.equal(direct.HTTPS_PROXY, undefined);
-  const proxied = driver.sanitizeEnv({}, 'http://127.0.0.1:7890');
-  assert.equal(proxied.HTTPS_PROXY, 'http://127.0.0.1:7890');
-  assert.equal(typeof driver.classifyInBandError('anything'), 'undefined');
-});
-
-test('a generic ACP driver honors an explicit binary path', () => {
-  const driver = createGenericAcpDriver({
-    id: 'opencode',
-    displayName: 'opencode',
-    binaryPath: '/does/not/exist',
-    argv: [],
-    pluginVersion: '0.0.0-test',
-  });
-  assert.equal(driver.discoverBinary('  /tmp/fake-acp  '), '/tmp/fake-acp');
-  assert.throws(() => driver.discoverBinary(), /not executable/);
 });

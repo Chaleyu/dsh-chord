@@ -78,7 +78,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   };
   let requests = 0;
   const bundle = await mountClientBundle(new URL('client.js', root), {
-    inspectZui: true, storage: { 'acp-bridge:model-picker': 'native' },
+    inspectZui: true, storage: { 'dsh-chord:model-picker': 'native' },
     fetch: async (url, options) => {
       requests++;
       assert.equal(url, 'https://api.frankfurter.dev/v2/rate/USD/CNY');
@@ -97,7 +97,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
     modelDirectories: { directoryFor: id => ({ store: { getSnapshot: () => directories[id as keyof typeof directories] } }) },
   });
   assert.deepEqual(bundle.failures, []);
-  const sidebar = bundle.registered.find(entry => entry.id === 'acp-bridge-sidebar-quota');
+  const sidebar = bundle.registered.find(entry => entry.id === 'dsh-chord-sidebar-quota');
   assert.ok(sidebar);
   assert.equal(sidebar.name, 'sidebar.footer.action');
   assert.equal(sidebar.Component({ wide: false }), null);
@@ -193,7 +193,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   directories.main.routable = false;
   assert.equal(card(), undefined);
   directories.main.routable = true;
-  for (const provider of ['deepseek-official', 'codex-acp', 'unknown']) {
+  for (const provider of ['deepseek-official', 'codex-native', 'unknown']) {
     directories.main.current.provider = provider;
     assert.equal(card(), undefined);
   }
@@ -528,7 +528,7 @@ test('missing configForms still mounts the settings section', async () => {
   assert.deepEqual(bundle.failures, []);
   assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
   for (const name of ['settings.section', 'settings.section.icon']) {
-    assert.deepEqual(bundle.registered.filter(entry => entry.name === name).map(entry => entry.id), ['acp-bridge']);
+    assert.deepEqual(bundle.registered.filter(entry => entry.name === name).map(entry => entry.id), ['dsh-chord']);
   }
 });
 
@@ -538,7 +538,7 @@ test('bridge and appearance share the only settings page', async () => {
   const ids = bundle.registered.map((entry) => entry.id);
   const keys = bundle.registered.map((entry) => entry.key);
   const icons = bundle.registered.filter(entry => entry.name === 'settings.section.icon');
-  assert.deepEqual(icons.map(entry => entry.id), ['acp-bridge']);
+  assert.deepEqual(icons.map(entry => entry.id), ['dsh-chord']);
   const [bridgeIcon] = icons;
   assert.ok(bridgeIcon);
   const icon = bridgeIcon.Component({});
@@ -548,7 +548,7 @@ test('bridge and appearance share the only settings page', async () => {
   assert.equal(icon.props.fill, 'none');
   assert.equal(bridgeIcon.Component({ size: 20 }).props.height, 20);
   const pages = bundle.registered.filter(entry => entry.name === 'settings.section');
-  assert.deepEqual(pages.map(entry => entry.id), ['acp-bridge']);
+  assert.deepEqual(pages.map(entry => entry.id), ['dsh-chord']);
   const section = pages[0];
   assert.ok(section);
   for (const lang of ['zh-CN', 'en']) {
@@ -556,7 +556,7 @@ test('bridge and appearance share the only settings page', async () => {
     const page: ElementStub = section.Component({});
     const [agents, config, appearance] = page.children;
     assert.equal(agents.props.t.label, 'DSH Chord');
-    assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local ACP agents' : '本地 ACP Agent');
+    assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local providers' : '本地模型提供方');
     const panel = config.children[0];
     const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });
     assert.deepEqual(form.props.children.map((field: { props: SlotProps }) => field.props.key), ['poolSize', 'idleMinutes']);
@@ -564,11 +564,11 @@ test('bridge and appearance share the only settings page', async () => {
     assert.deepEqual(sections.map((section: { props: SlotProps }) => section.props.title), lang === 'en' ? ['Composer', 'Sidebar'] : ['输入区', '侧栏']);
   }
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
-  assert.deepEqual(keys.filter(Boolean).sort(), ['subagent', 'subagent_acp', 'subagent_agy_ui', 'subagent_fork', 'turn-trigger']);
+  assert.deepEqual(keys.filter(Boolean).sort(), ['subagent', 'subagent_acp', 'subagent_agy_ui', 'subagent_claude_code', 'subagent_codex', 'subagent_fork', 'turn-trigger']);
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
-  assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
+  assert.deepEqual(bundle.configNamespaces, ['dsh-chord']);
   assert.equal(bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__, undefined);
   assert.deepEqual(bundle.teamCalls, []);
   assert.ok(!names.includes('shell.overlay'));
@@ -597,8 +597,10 @@ test('uiEnabled defaults on and the quota overrides stay optional', async () => 
 
 test('the native picker preference leaves the host model picker alone', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root), {
-    storage: { 'acp-bridge:model-picker': 'native' },
+    storage: { 'acp-bridge:model-picker': 'native', 'acp-bridge:sidebar-quota': 'off' },
   });
+  assert.equal(bundle.window.localStorage.getItem('dsh-chord:model-picker'), 'native');
+  assert.equal(bundle.window.localStorage.getItem('dsh-chord:sidebar-quota'), 'off');
   const live = bundle.registered.filter((entry) => entry.live);
   assert.ok(!live.some((entry) => entry.name === 'conversation.input.model'), 'seat yields to the host picker');
   assert.ok(live.some((entry) => entry.name === 'conversation.input.permission'), 'other seats stay mounted');
@@ -609,11 +611,11 @@ test('flipping the picker preference withdraws and re-registers the seat', async
   const bundle = await mountClientBundle(new URL('client.js', root));
   const liveSeats = () => bundle.registered.filter((entry) => entry.name === 'conversation.input.model' && entry.live);
   assert.equal(liveSeats().length, 1);
-  bundle.window.localStorage.setItem('acp-bridge:model-picker', 'native');
-  bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
+  bundle.window.localStorage.setItem('dsh-chord:model-picker', 'native');
+  bundle.window.dispatchEvent({ type: 'dsh-chord:model-picker' });
   assert.equal(liveSeats().length, 0);
-  bundle.window.localStorage.setItem('acp-bridge:model-picker', 'panel');
-  bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
+  bundle.window.localStorage.setItem('dsh-chord:model-picker', 'panel');
+  bundle.window.dispatchEvent({ type: 'dsh-chord:model-picker' });
   assert.equal(liveSeats().length, 1);
 });
 
@@ -627,8 +629,8 @@ test('provider rail uses the native fish, monochrome brand marks and readable cu
   for (const [id, name, kind] of [
     ['agy-acp', 'Antigravity (Google AI Pro)', 'gemini'],
     ['gemini-acp', 'Gemini CLI', 'gemini'],
-    ['codex-acp', 'Codex CLI (ACP)', 'openai'],
-    ['codex-acp', 'CLI', 'openai'],
+    ['codex-native', 'Codex', 'openai'],
+    ['codex-native', 'CLI', 'openai'],
     ['splash', 'Splash', 'splash'],
     ['openai-compatible', 'Splash', 'splash'],
     ['openai', 'OpenAI', 'openai'],
@@ -677,13 +679,13 @@ test('model search matches provider and model IDs or names without changing the 
   const { orderProviders, makeT } = window.inspectZui;
   const groups = [
     { id: 'a', name: 'Claude', models: [{ id: 'fast', name: 'Small' }, { id: 'slow', name: 'Large' }] },
-    { id: 'codex-acp', name: 'Codex', models: [{ id: 'other', name: 'Small' }] },
+    { id: 'codex-native', name: 'Codex', models: [{ id: 'other', name: 'Small' }] },
   ];
   const search = (query: string) => orderProviders(groups, query, group => group.name);
   assert.deepEqual(search(' SMALL ').map(g => g.models.length), [1, 1]);
   assert.equal(search('fast')[0]?.models[0]?.name, 'Small');
   assert.equal(search('claude')[0]?.models.length, 2);
-  assert.equal(search('codex-acp')[0]?.id, 'codex-acp');
+  assert.equal(search('codex-native')[0]?.id, 'codex-native');
   assert.deepEqual(search('absent'), []);
   assert.deepEqual(search(''), groups);
   assert.equal(makeT(null, 'fr')('model.search'), 'Search providers or models');

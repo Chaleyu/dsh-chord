@@ -1,18 +1,17 @@
 #!/usr/bin/env node
-import { detectAcpCapableAgents } from './agents.js';
+import { probeCodex } from './codex/provider.js';
 import { agyDriver } from './drivers/agy.js';
-import { driverForAgent } from './drivers/generic.js';
 import { runAgyDoctor } from './doctor.js';
 
 function printHelp(): void {
-  console.log(`dsh-chord — Local ACP providers for DeepSeek Harness / 本地 ACP 提供方
+  console.log(`dsh-chord — Local providers for DeepSeek Harness / 本地提供方
 
 Usage:
   dsh-chord doctor [--all] [--json] [--agy-path <path>]
   dsh-chord --help
 
 Commands:
-  --all     Check agy and every detected ACP backend / 检查 agy 和所有已检测到的 ACP 后端
+  --all     Check Antigravity ACP and native Codex / 检查 Antigravity 和原生 Codex
   doctor    Check agy, subscription tier, ACP capabilities and available models
             检查 agy、订阅等级、ACP 能力和可用模型
 `);
@@ -38,14 +37,10 @@ async function main(): Promise<void> {
   const agyPath = pathFlagIdx >= 0 ? args[pathFlagIdx + 1] : undefined;
 
   if (args.includes('--all')) {
-    const drivers = [agyDriver, ...detectAcpCapableAgents()
-      .filter(agent => agent.id !== agyDriver.id)
-      .map(agent => driverForAgent(agent, agyDriver.clientInfo.version))];
-    const reports = await Promise.all(drivers.map(async driver => {
-      const { id } = driver;
+    const reports = await Promise.all([agyDriver.id, 'codex'].map(async id => {
       try {
-        const { agyPath: binaryPath, agyVersion: version, ...report } =
-          await runAgyDoctor({ driver, agyPath: driver === agyDriver ? agyPath : undefined });
+        if (id === 'codex') return { id, ...await probeCodex(), error: undefined };
+        const { agyPath: binaryPath, agyVersion: version, ...report } = await runAgyDoctor({ agyPath });
         return { id, binaryPath, version, ...report };
       } catch (error) {
         return { id, ok: false, rawModelCount: 0, error: String(error) };

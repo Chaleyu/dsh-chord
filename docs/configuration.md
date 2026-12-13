@@ -1,14 +1,14 @@
 # 高级配置 / Advanced configuration
 
-在 DSH 配置中编辑已有的 `acp-bridge` 条目。日常设置只需在「设置 → DSH Chord」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
+在 DSH 配置中编辑已有的 `dsh-chord` 条目。日常设置只需在「设置 → DSH Chord」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
 
-Edit the existing `acp-bridge` entry in the DSH profile. **Settings → DSH Chord** exposes `poolSize` and `idleMinutes`. Re-enable the plugin after changing provider registrations or the quota route.
+Edit the existing `dsh-chord` entry in the DSH profile. **Settings → DSH Chord** exposes `poolSize` and `idleMinutes`. Re-enable the plugin after changing provider registrations or the quota route.
 
 ```yaml
-id: acp-bridge
+id: dsh-chord
 name: dsh-chord
 config:
-  additionalAcpAgents: [codex, claude]
+  codexEnabled: true
   poolSize: 2
   idleMinutes: 60
   quotaApiKeyRef: ZAI_CODING_CN_API_KEY
@@ -18,13 +18,14 @@ config:
 
 | 字段 / Field | 默认值 / Default | 用途 / Purpose |
 | --- | --- | --- |
-| `additionalAcpAgents` | `[]` | 自动探测。可填 `gemini`、`claude`、`codex`、`opencode`。仅用 agy 填 `[none]`。 / Detect all, list extra agent IDs or use `[none]` for agy only. |
+| `codexEnabled` | true | 启用原生 Codex 主模型。 / Enable native Codex. |
+| `codexPath` | `''` | Codex CLI 可执行文件路径，留空依次检查 CODEX_PATH、PATH、macOS 应用。 / Optional path to the codex executable. |
 | `poolSize` | 2 | 共享并发数，1–8。 / Shared concurrency, 1–8. |
 | `idleMinutes` | 60 | 空闲回收分钟数，0 表示常驻。 / Idle timeout in minutes, 0 keeps workers warm. |
 | `providerId` | `agy-acp` | Antigravity 路由。 / Antigravity route. |
 | `providerName` | `Antigravity (AGY ACP)` | 路由显示名。 / Provider display name. |
 | `agyPath` | `''` | 留空自动定位 agy。 / Locate agy automatically when empty. |
-| `workingDirectory` | `''` | 留空使用隔离临时目录。 / Use an isolated temporary directory when empty. |
+| `workingDirectory` | `''` | 留空时 Codex 优先使用 DSH 会话目录，无目录则使用临时目录。 / Codex uses the session directory when available, then the OS temp directory. |
 | `defaultModel` | `''` | 辅助调用默认模型，留空由目录决定。 / Auxiliary model, defaults to the catalog choice. |
 | `defaultEffort` | `medium` | 推理档位 / Reasoning level — `low`, `medium`, `high`, `xhigh`. |
 | `proxy` | `''` | 子进程代理，留空时 agy 直连。 / Child process proxy. Empty means direct access for agy. |
@@ -35,7 +36,13 @@ config:
 | `requestTimeoutMs` | 1800000 | ACP 提示请求默认 30 分钟，包含等待工具的时间。设为 0 恢复由宿主取消。 / ACP prompts default to 30 minutes including tool waits. Set 0 to restore host-only cancellation. |
 | `maxToolOutputBytes` | 0 | 工具输出上限，0 不限。 / Tool output limit in bytes, 0 is unlimited. |
 | `maxContextWindow` | 500000 | 向 DSH 声明的上下文上限。 / Context window cap advertised to DSH. |
-| `resumeSessions` | `true` | 允许 ACP 协议恢复上下文。 / Allow ACP context recovery via `session/load`. |
+| `resumeSessions` | `true` | 启用 Antigravity 恢复和 Codex 原生线程持久化。 / Resume Antigravity and persist Codex threads. |
+
+## Codex 主模型 / Native Codex
+
+默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数和摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录或删除原生线程时将从 DSH 文本历史创建新线程。不会自动迁移旧 ACP 会话 ID。
+
+The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and a history digest. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. The native CLI receives the system instructions and conversation text. The adapter requests a read-only sandbox and declines interactive approvals.
 
 ## 工具 / Tools
 
@@ -44,7 +51,6 @@ config:
 | `searchOverride` | `true` | 选择 agy 为全局搜索提供方，超时至少 300000 ms。关闭后仍可调用 `agy_web_search`。 / Select agy for global search with a minimum 300000 ms timeout. The standalone search tool remains available when disabled. |
 | `delegationGuide` | `true` | 注入委派指南。 / Provide delegation instructions. |
 | `registerSubagentTools` | `true` | 注册子代理工具。 / Register subagent tools. |
-| `acpSubagentProvider` | `acp` | 匹配可信的官方插件提供方名称。`none` 仅关闭 `subagent_acp`。 / Match a trusted provider by name. Use `none` to disable only `subagent_acp`. |
 | `readImageAgy` | `true` | 为文本模型启用图片转述和读图工具。 / Enable image relay and the image reader. |
 | `agyImageTool` | `true` | 启用 CLI 生图工具。 / Enable CLI image generation. |
 | `imageModel` | `''` | 留空沿用默认模型。 / Inherit the default model when empty. |

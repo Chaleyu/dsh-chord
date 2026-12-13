@@ -1275,7 +1275,7 @@ export default {
       return h('span', { className: 'dsc-vlogo', 'data-vendor': vendor?.kind ?? 'other', 'aria-hidden': true }, glyph);
     }
 
-    const QUOTA_PREF = 'acp-bridge:sidebar-quota';
+    const QUOTA_PREF = 'dsh-chord:sidebar-quota';
 
     function quotaPrefOn() {
       try {
@@ -2336,7 +2336,7 @@ export default {
           const models = scope.modelDirectories;
           scope.slots.inject('sidebar.footer.action', () =>
             scope.slots.register(
-              { name: 'sidebar.footer.action', id: 'acp-bridge-sidebar-quota', locale: NS },
+              { name: 'sidebar.footer.action', id: 'dsh-chord-sidebar-quota', locale: NS },
               (props: { wide: boolean; t: Translate }) =>
                 props.wide ? h(SidebarQuota, { ...props, account, main, models, lang: currentLang() }) : null,
             ),
@@ -2346,7 +2346,7 @@ export default {
           const models = scope.modelDirectories;
           const foreign = createForeignSlots(ctx);
 
-          const PICKER_PREF = 'acp-bridge:model-picker';
+          const PICKER_PREF = 'dsh-chord:model-picker';
           const nativePicker = () => {
             try {
               return window.localStorage.getItem(PICKER_PREF) === 'native';
@@ -2420,10 +2420,10 @@ export default {
             if (nativePicker()) uninstall();
             else install();
           };
-          window.addEventListener('acp-bridge:model-picker', sync);
+          window.addEventListener('dsh-chord:model-picker', sync);
           sync();
           return () => {
-            window.removeEventListener('acp-bridge:model-picker', sync);
+            window.removeEventListener('dsh-chord:model-picker', sync);
             uninstall();
           };
         });

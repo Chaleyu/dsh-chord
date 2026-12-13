@@ -11,10 +11,10 @@ Single source of truth for the host and client contracts of dsh-chord. Keep it m
 ## Client slot contracts
 
 - `conversation.input.model` children (`.label` single, `.options` list, `.pane` keyed) are owned by `@deepseek-ai/dsh-client-ui-model-selection` (see its `src/client/index.ts` and `slots.ts`). This package projects foreign registrations into its own popover and never redeclares those children: `SlotCore.register` throws on a second declaration (`scoped-slots.tsx`).
-- The bridge and appearance page `acp-bridge` registers `settings.section` and a monochrome `settings.section.icon` using `currentColor` from a slots-only scope (see `packages/client/ui-settings/src/client/contract/slots.ts`). `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. Use the wide `sidebar.footer.action` slot and native Tooltip. Align the ring beside settings only when it is the sole nonempty footer action. Ignore empty `data-slot-item` wrappers left by null entries in `ui-renderer/src/client/scoped-slots.tsx` and support direct children on alpha.2. The lower corner and ring inset rely on the expanded AppFrame sidebar column containing `[data-slot="sidebar"]` immediately before the center column. Skip drawer and collapsed layouts. The dialog portals to the body. DeepSeek usage links come from `accountUi.getSnapshot().view.links.usageUrl`.
+- The bridge and appearance page `dsh-chord` registers `settings.section` and a monochrome `settings.section.icon` using `currentColor` from a slots-only scope (see `packages/client/ui-settings/src/client/contract/slots.ts`). `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. Use the wide `sidebar.footer.action` slot and native Tooltip. Align the ring beside settings only when it is the sole nonempty footer action. Ignore empty `data-slot-item` wrappers left by null entries in `ui-renderer/src/client/scoped-slots.tsx` and support direct children on alpha.2. The lower corner and ring inset rely on the expanded AppFrame sidebar column containing `[data-slot="sidebar"]` immediately before the center column. Skip drawer and collapsed layouts. The dialog portals to the body. DeepSeek usage links come from `accountUi.getSnapshot().view.links.usageUrl`.
 - The enhanced picker renders the native `agent-team` option as an inline switch using the pane callbacks and locale from `ui-agent-team/src/client/mount.ts`. Follow `TeamModeToggle.tsx` for root visibility, locks and disable confirmation. Fall back to the native row when the pane is unavailable. Bind injected props for the mounted row and current session only. Return the disposer from `webServer.register` to Cordis on the agents route. The host keeps the route until disposal (`packages/host/webserver/src/index.ts`).
-- 桥接与外观共用 `acp-bridge`，设置侧栏的单色双拱图标跟随文字颜色。表单只编辑并发上限和空闲回收。增强选择器将团队协作显示为行内开关，沿用宿主的可见性、锁定和关闭确认逻辑。缺少面板时回退到原生入口。注入参数只在当前组件和会话有效。卸载时注销提供方查询路由，避免重复注册。
-- The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
+- 桥接与外观共用 `dsh-chord`，设置侧栏的单色双拱图标跟随文字颜色。表单只编辑并发上限和空闲回收。增强选择器将团队协作显示为行内开关，沿用宿主的可见性、锁定和关闭确认逻辑。缺少面板时回退到原生入口。注入参数只在当前组件和会话有效。卸载时注销提供方查询路由，避免重复注册。
+- The config form namespace equals the loader entry id from `cordis.patch.yml`: `dsh-chord`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
 - A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `client/index.ts`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
 - Model selection uses the host directory. A continuable child can switch models only when the host exposes `subagents.selectModelByUser` (0.2.3-alpha.3 onward). See `packages/client/ui-model-selection/src/client/service.ts`.
 - 模型选择由宿主目录处理。仅在宿主支持时允许可继续对话的子代理切换模型，一次性子代理不显示选择器。
@@ -27,33 +27,22 @@ Single source of truth for the host and client contracts of dsh-chord. Keep it m
 - dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Paired rings show usage (outer and number for 5 hours, inner for the week). Single rings show remaining quota. Keep every row in the dialog.
 - Zui 从 0.7.2 对照至 0.8.3，采用部分完成计数和额度双环。仅为数值已知且同类唯一的窗口绘制圆环。双环显示已用比例，外环和数字对应 5 小时，内环对应每周。单环显示剩余比例。弹窗保留全部明细。
 
-- The TypeScript port of the 0.8.3 status capsules uses the `todo` entry in `conversation.input.dock`. Cards use `tool.call.toolview` for `subagent`, `subagent_fork`, `subagent_acp` and `subagent_agy_ui`. Foreground results are final. Activation receipts follow the child session via its ID or the parent catalog. Notifications use `conversation.chat.node` with `turn-trigger`.
-- 0.8.3 状态胶囊的 TypeScript 移植版使用 `conversation.input.dock` 的 `todo` 入口。卡片通过 `tool.call.toolview` 接入上述四种工具。前台结果直接确定状态，后台回执按子会话 ID 或父会话目录关联真实进度。通知使用 `conversation.chat.node` 的 `turn-trigger` 入口。
+- The TypeScript port of the 0.8.3 status capsules uses the `todo` entry in `conversation.input.dock`. Cards use `tool.call.toolview` for `subagent`, `subagent_fork`, `subagent_codex`, `subagent_claude_code`, legacy `subagent_acp` and `subagent_agy_ui`. Foreground results are final. Activation receipts follow the child session via its ID or the parent catalog. Notifications use `conversation.chat.node` with `turn-trigger`.
+- 0.8.3 状态胶囊的 TypeScript 移植版使用 `conversation.input.dock` 的 `todo` 入口。卡片通过 `tool.call.toolview` 接入上述工具。前台结果直接确定状态，后台回执按子会话 ID 或父会话目录关联真实进度。通知使用 `conversation.chat.node` 的 `turn-trigger` 入口。
 
 - The picker preserves the host `FishLogo` aspect ratio. Other icons are local monochrome masks from `@lobehub/icons-static-svg`, Simple Icons (Xiaomi) and a custom wave-shaped S for Splash. Codex uses OpenAI, Antigravity uses Gemini, Zhipu uses Z.ai, MiMo uses Xiaomi and xAI uses Grok. Unknown providers use initials.
 - 模型选择器保留宿主 `FishLogo` 的原始宽高比。其余图标使用本地单色蒙版，来源为 `@lobehub/icons-static-svg`、Simple Icons（小米）及为 Splash 自制的浪纹 S 图标。Codex 使用 OpenAI，Antigravity 使用 Gemini，智谱使用 Z.ai，MiMo 使用小米，xAI 使用 Grok。未知提供方显示名称缩写。
 
-## ACP backends
+## Local providers
 
-- agy: native ACP server over `agy acp --stdio`.
-- gemini: `gemini --experimental-acp`.
-- opencode: `opencode acp`.
-- claude: `@zed-industries/claude-code-acp` adapter binary (`claude-code-acp` or `claude-agent-acp`).
-- codex: `@agentclientprotocol/codex-acp` (Homebrew). CLI precedence is `CODEX_PATH`, PATH, ChatGPT for macOS, then the bundled CLI. The ACP catalog determines available models and efforts.
-- Codex 依次使用 `CODEX_PATH`、PATH、macOS 版 ChatGPT 和适配器内置的 CLI。可用模型和推理档位以 ACP 返回的目录为准。
-- `additionalAcpAgents`: empty mounts every detected agent, `none` mounts agy only. The settings endpoint lists registered routes only, without probing local binaries.
-- 设置页仅列出已挂载的本地 ACP 提供方，打开时不扫描或执行本机命令。
-
-## ACP subagents / ACP 子代理
-
-- `@deepseek-ai/dsh-subagent-acp` is an optional host plugin. Match `acpSubagentProvider` (default `acp`, disabled by `none`) through `getProvider` and `subagent/provider-added` / `subagent/provider-removed`. DSH exposes names and capabilities, not package identity. Reserve that name for a trusted provider. See `packages/subagent/{subagent,subagent-acp}/src/index.ts`.
-- `subagent_acp` uses caller delivery and a shared pool slot. DSH resolves the working directory. The external child owns its model and tools. Omit route, preset, schema and depth options. After startup, cancellation requires disposal of the exact activation. The host matrix exercises the official backend with a local stdio fixture.
-- 官方子代理插件按需挂载。桥接器通过名称和能力匹配提供方，无法核实包身份，请将配置的名称留给可信提供方。默认监听 `acp`，填 `none` 关闭。工具在前台等待并共享并发额度，工作目录由 DSH 解析，模型和工具由子进程决定。启动后取消时释放对应任务。五个宿主版本均使用官方插件与本地测试进程验证。
+- Antigravity uses `agy acp --stdio`. Chord only registers the Antigravity UI delegation tool. Other subagent providers belong to DSH.
+- Codex uses `codex app-server` over stdio. The native main model adapter requires `model/list`, `thread/start`, `thread/resume`, `thread/turns/list`, `turn/start` and `turn/interrupt`. Tested with CLI 0.177.4. DSH's one-shot Codex subagent is independent.
+- ACP 仅保留 Antigravity。原生 Codex 主模型使用独立的线程映射，主模型与官方子智能体可同时使用。旧版子代理卡片保留历史显示。
 
 ## ACP runtime
 
-- Only the agy driver opens local trajectory databases. Resume repairs inspect the suffix under a single transaction. History import targets a newly created session after closing it. Other drivers receive history through ACP prompts.
-- 只有 agy 驱动访问本地轨迹数据库。恢复时在同一事务中检查并修复尾部。历史导入只针对刚创建后关闭的会话。其他驱动通过 ACP 提示词接收历史。
+- Only the agy driver opens local trajectory databases. Resume repairs inspect the suffix under a single transaction. History import targets a newly created session after closing it.
+- 只有 agy 驱动访问本地轨迹数据库。恢复时在同一事务中检查并修复尾部。历史导入只针对刚创建后关闭的会话。
 - Each backend owns a transport, catalog and refresh timer. All inference paths share the configured semaphore. A suspended MCP tool call releases its permit before the host runs the tool.
 - Queued requests have a separate limit and deadline at each semaphore. Aborts remove only the waiting caller. ACP prompts default to 30 minutes including tool waits. Set `requestTimeoutMs` to 0 to keep the previous behavior.
 - 每个信号量分别限制排队人数与等待时间，取消只移除对应请求。ACP 提示请求默认 30 分钟，包含等待工具的时间，设 `requestTimeoutMs` 为 0 可恢复旧行为。

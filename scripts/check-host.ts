@@ -20,7 +20,7 @@ async function checkHost(version: string, revision: string) {
     const manifest = join(workspace, 'package.json');
     writeFileSync(manifest, JSON.stringify({ private: true, type: 'module' }));
     const suffix = revision === 'stable' ? '' : '-alpha.' + revision;
-    const packages = ['app-boot', 'llm', 'attachment', 'subagent', 'subagent-acp', 'subprocess-local', 'tools', 'web', 'util-values'];
+    const packages = ['app-boot', 'llm', 'attachment', 'subagent', 'tools', 'web', 'util-values'];
     execFileSync('npm', [
       'install', revision === 'stable' ? '--prefer-online' : '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
       ...packages.map(name => `@deepseek-ai/dsh-${name}@${version}`),

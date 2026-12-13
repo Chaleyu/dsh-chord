@@ -142,11 +142,11 @@ test('withDeadline stops waiting but leaves the handshake running', async (t) =>
   assert.equal(finished, true);
 });
 
-test('an empty backend list means every detected agent, none means agy only', async () => {
+test('Codex is independently configurable and legacy ACP discovery is retired', async () => {
   const { resolveBridgeConfig } = await import('../dist/config.js');
-  assert.deepEqual(resolveBridgeConfig({}).additionalAcpAgents, []);
-  assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['none'] }).additionalAcpAgents, ['none']);
-  assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['codex'] }).additionalAcpAgents, ['codex']);
+  assert.equal(resolveBridgeConfig({}).codexEnabled, true);
+  assert.equal(resolveBridgeConfig({ codexEnabled: false }).codexEnabled, false);
+  assert.equal('additionalAcpAgents' in resolveBridgeConfig({ additionalAcpAgents: ['claude'] }), false);
 });
 
 test('bracketed effort tiers collapse into one family and preserve an advertised base route', async (t) => {
@@ -156,9 +156,7 @@ test('bracketed effort tiers collapse into one family and preserve an advertised
   await mkdir('.tmp', { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'acp-family-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const { createGenericAcpDriver } = await import('../dist/drivers/generic.js');
-  const { listModels } = createGenericAcpDriver({ id: 'codex', displayName: 'Codex', binaryPath: 'codex-acp', argv: [], pluginVersion: 'test' });
-  const catalog = new AgyModelCatalog({ cacheDir: dir, listModels });
+  const catalog = new AgyModelCatalog(dir);
   const { entries } = catalog.update([
     { modelId: 'gpt-6.2-sol[low]', name: '6.2 Sol (low)' },
     { modelId: 'gpt-6.2-sol[high]', name: '6.2 Sol (high)' },
@@ -172,8 +170,6 @@ test('bracketed effort tiers collapse into one family and preserve an advertised
   const sol = entries[0];
   assert.ok(sol && entries[1]);
   assert.deepEqual([...sol.effortToRawModelId.keys()], ['low', 'high']);
-  assert.equal(sol.name, 'GPT-6.2 Sol');
-  assert.equal(entries[1].name, 'GPT-6.3 Astra');
   assert.equal(catalog.resolveRawModelId(entries[1].id, 'persistent'), 'gpt-6.3-astra[persistent]');
   assert.equal(catalog.resolveRawModelId(sol.id), 'gpt-6.2-sol');
   assert.equal(catalog.resolveRawModelId(sol.id, 'high'), 'gpt-6.2-sol[high]');

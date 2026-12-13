@@ -27,6 +27,7 @@ const required = [
   'dist/index.js',
   'dist/index.d.ts',
   'dist/core.js',
+  'dist/codex/provider.js', 'dist/codex/server.js', 'dist/codex/catalog.js', 'dist/codex/session.js',
   'dist/core.d.ts',
   'dist/acp-transport.js',
   'dist/model-discovery.js',

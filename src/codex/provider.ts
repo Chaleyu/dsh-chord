@@ -1,0 +1,104 @@
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import type { Context } from '@deepseek-ai/cordis';
+import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { findCodexCli, isExecutableFile } from '../binary.js';
+import { Semaphore, waitWithSignal } from '../concurrency.js';
+import type { ResolvedBridgeConfig } from '../types.js';
+import { CODEX, discoverModels } from './catalog.js';
+import { runCodex } from './session.js';
+
+function binaryPath(configured = process.env.CODEX_PATH) {
+  if (configured) return isExecutableFile(configured) ? resolve(configured) : undefined;
+  return findCodexCli(process.env.PATH ?? '');
+}
+
+export async function probeCodex() {
+  const binary = binaryPath();
+  if (!binary) return { ok: true, available: false, rawModelCount: 0 };
+  const models = await discoverModels(binary, tmpdir(), AbortSignal.timeout(30_000));
+  return { ok: true, available: true, rawModelCount: models.length, binaryPath: binary };
+}
+
+type Settings = () => ResolvedBridgeConfig;
+type Directory = (options: GenerateOptions, signal: AbortSignal) => Promise<string | undefined>;
+
+export class CodexAdapter extends LlmAdapter {
+  readonly #lifetime = new AbortController();
+  readonly #sessions = new Map<string, Semaphore>();
+  #models: LlmResolvedModelInfo[] = [];
+  #refresh?: Promise<LlmResolvedModelInfo[]>;
+  #expires = 0;
+
+  constructor(
+    private readonly binary: string,
+    private readonly settings: Settings,
+    private readonly limiter: Semaphore,
+    private readonly directory: Directory,
+  ) { super(); }
+
+  override providerInfo(provider: string) { return { id: provider, name: 'Codex' }; }
+
+  override async listModels(_provider: string) {
+    if (Date.now() < this.#expires) return this.#models;
+    if (!this.#refresh) {
+      const signal = AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(this.settings().startupTimeoutMs)]);
+      this.#refresh = discoverModels(this.binary, tmpdir(), signal).then(models => {
+        this.#expires = Date.now() + 60_000;
+        this.#models = models;
+        return models;
+      }).finally(() => { this.#refresh = undefined; });
+    }
+    return this.#refresh;
+  }
+
+  override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
+    const models = await waitWithSignal(this.listModels(provider), signal);
+    const found = models.find(item => item.id === model);
+    if (!found) throw new Error('Unavailable Codex model: ' + model);
+    return found;
+  }
+
+  override async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
+    const config = this.settings();
+    const signals = [this.#lifetime.signal];
+    if (options.signal) signals.push(options.signal);
+    if (config.requestTimeoutMs) signals.push(AbortSignal.timeout(config.requestTimeoutMs));
+    const signal = AbortSignal.any(signals);
+    const key = options.purpose === undefined && options.sessionId;
+    const gate = key ? this.#sessions.get(key) ?? new Semaphore(1, this.settings) : undefined;
+    if (key && gate) this.#sessions.set(key, gate);
+    const unlock = await gate?.acquire(signal);
+    try {
+      this.limiter.setLimit(config.poolSize);
+      const release = await this.limiter.acquire(signal);
+      try {
+        const cwd = resolve(config.workingDirectory || await this.directory(options, signal) || tmpdir());
+        const stateDir = join(config.cacheDir ?? join(homedir(), '.dsh', 'state'), 'dsh-chord', 'codex');
+        yield* runCodex(options, { binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions });
+      } finally { release(); }
+    } finally {
+      unlock?.();
+      if (key && gate && !gate.stats.inUse && !gate.stats.queued) this.#sessions.delete(key);
+    }
+  }
+
+  dispose() { this.#lifetime.abort(); }
+}
+
+export function registerCodex(ctx: Context, settings: Settings, limiter: Semaphore) {
+  const binary = binaryPath(settings().codexPath);
+  if (!binary) return;
+  const adapter = new CodexAdapter(binary, settings, limiter, async (options, signal) => {
+    const agent = options.sessionId && ctx.get('agents')?.get(options.sessionId);
+    if (agent) return ctx.get('workingDirectory')?.ensure(agent, signal);
+  });
+  const directory = ctx.llm.registerConfigurableProviders([{
+    provider: CODEX, displayName: 'Codex', settingsNs: 'dsh-chord', settingsPath: [],
+    declared: false, nativeAuth: { env: [], oauth: true },
+  }]);
+  try { ctx.llm.registerAdapter([CODEX], adapter); }
+  catch (error) { directory(); adapter.dispose(); throw error; }
+  ctx.effect(() => () => adapter.dispose());
+  return CODEX;
+}

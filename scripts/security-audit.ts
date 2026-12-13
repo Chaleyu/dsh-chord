@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 const root = path.resolve('src');
-const allowSpawn = new Set(['src/acp-client.ts', 'src/tools/agy-image.ts']);
+const allowSpawn = new Set(['src/codex/server.ts', 'src/acp-client.ts', 'src/tools/agy-image.ts']);
 const violations: string[] = [];
 let scanned = 0;
 
@@ -20,7 +20,7 @@ async function scan(file: string) {
     if (/\b(refresh_token|access_token|client_secret)\b/i.test(line)) violations.push(at + ': credential/token handling is not allowed in src');
     if (!(quota && line.trim() === "const DEFAULT_ENDPOINT = 'https://open.bigmodel.cn';") && /https:\/\//.test(line)) violations.push(at + ': non-loopback HTTPS endpoint is not allowed in src');
     if (/\b(keychain|device_id|deviceId)\b/i.test(line) || /\bdevice[_ -]?fingerprint\b/i.test(line)) violations.push(at + ': device/credential identity logic is not allowed in src');
-    if (/\bspawn\s*\(/.test(line) && !allowSpawn.has(rel)) violations.push(at + ': spawn() is only allowed in the official agy bridge files');
+    if (/\bspawn\s*\(/.test(line) && !allowSpawn.has(rel)) violations.push(at + ': spawn() is only allowed in the approved CLI bridge files');
     if (/http:\/\//.test(line) && !/http:\/\/127\.0\.0\.1(?::|\/)/.test(line)) violations.push(at + ': only loopback HTTP is allowed in src');
   }
 }

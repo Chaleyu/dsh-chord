@@ -29,7 +29,7 @@ export function registerAcpProvider(ctx: Context, opts: {
   const entry = (): LlmConfigurableProvider => ({
     provider: id,
     displayName: adapter.providerInfo(id).name,
-    settingsNs: 'acp-bridge',
+    settingsNs: 'dsh-chord',
     settingsPath: [],
     declared: false,
     nativeAuth: { env: [], oauth: true },

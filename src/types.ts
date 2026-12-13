@@ -115,14 +115,14 @@ export interface ResolvedAgyAcpConfig {
 }
 
 export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
-  additionalAcpAgents: string[];
+  codexEnabled: boolean;
+  codexPath?: string;
   defaultModel?: string;
   defaultEffort: AgyEffortSlug;
   proxy?: string;
   searchOverride: boolean;
   delegationGuide: boolean;
   registerSubagentTools: boolean;
-  acpSubagentProvider: string;
   readImageAgy: boolean;
   agyImageTool: boolean;
   imageModel?: string;

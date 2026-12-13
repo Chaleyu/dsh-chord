@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
-import SubagentRuntime, { type SubagentProvider, type SubagentResult, type SubagentRun } from '@deepseek-ai/dsh-subagent';
+import SubagentRuntime from '@deepseek-ai/dsh-subagent';
 import ToolsService from '@deepseek-ai/dsh-tools';
-import { bindAcpSubagentTool, registerAgySubagentTool } from '../dist/tools/subagent-tool.js';
+import { registerAgySubagentTool } from '../dist/tools/subagent-tool.js';
 import { LlmRuntime, createAssistantMessage, createToolResultMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter, Semaphore, resolveBridgeConfig } from '../dist/core.js';
-import { createGenericAcpDriver } from '../dist/drivers/generic.js';
+import { agyDriver } from '../dist/drivers/agy.js';
 import { AcpWorkerClient } from '../dist/acp-client.js';
 import { AgyModelCatalog } from '../dist/catalog.js';
 import { readSessionModels } from '../dist/acp-models.js';
@@ -37,10 +37,12 @@ async function setup(t: TestContext, args: string[] = []) {
     cacheDir: dir, workingDirectory: dir, providerId: 'fixture', providerName: 'Fixture',
     poolSize: 1, startupTimeoutMs: 2000, requestTimeoutMs: 5000,
   });
-  const driver = createGenericAcpDriver({
-    id: 'fixture', displayName: 'Fixture', binaryPath: process.execPath,
-    argv: ['--experimental-strip-types', server, ...args], pluginVersion: 'test',
-  });
+  const driver = {
+    ...agyDriver, history: undefined, id: 'fixture',
+    discoverBinary: () => process.execPath,
+    supportsSessionPerProcess: async () => false,
+    acpArgv: () => ['--experimental-strip-types', server, ...args],
+  };
   return {
     opts: { getConfig: () => config, driver, limiter: new Semaphore(1) },
     calls: async () => (await readFile(join(dir, 'fixture-rpc.jsonl'), 'utf8')).trim().split('\n').map((line): Rpc => JSON.parse(line)),
@@ -516,17 +518,7 @@ async function subagentHost(t: TestContext) {
     get(name) { return registry.get(name); },
     getAll() { return registry.getAll(); },
   });
-  const sync = bindAcpSubagentTool(ctx, opts.limiter, opts.getConfig);
-  sync();
-  const tool = () => ctx.tools.get('subagent_acp');
-  const requiredTool = () => {
-    const definition = tool();
-    assert.ok(definition);
-    return definition;
-  };
-  const run = async (signal = new AbortController().signal) =>
-    requiredTool().execute({ description: 'Fixture task', prompt: 'Reply once' }, { signal, agent } as Parameters<ReturnType<typeof requiredTool>['execute']>[1]) as Promise<{ kind: string; runId: string }>;
-  return { ctx, opts, calls, tool, requiredTool, sync, run };
+  return { ctx };
 }
 
 test('bridge cards receive only the run or child identifier and delivery kind', async t => {
@@ -540,97 +532,4 @@ test('bridge cards receive only the run or child identifier and delivery kind', 
   const foreground = { kind: 'foreground', runId: 'run' };
   assert.deepEqual(project({}, background), background);
   assert.deepEqual(project({}, { ...foreground, output: ['private'] }), foreground);
-});
-
-test('ACP delegation follows the configured provider and cancels queued and accepted calls', { timeout: 5000 }, async t => {
-  const { ctx, opts, tool, requiredTool, sync, run } = await subagentHost(t);
-  const config = opts.getConfig();
-  const started = Promise.withResolvers<Parameters<NonNullable<SubagentProvider['start']>>[0]>();
-  const result = Promise.withResolvers<SubagentResult>();
-  let disposed = 0;
-  const provider: SubagentProvider = {
-    name: 'custom', inheritsParentContext: false,
-    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
-    async start(request) {
-      started.resolve(request);
-      return {
-        id: 'fixture' as SubagentRun['id'],
-        result: result.promise,
-        async dispose() { disposed++; result.resolve({ stopReason: 'aborted', output: [] }); },
-      };
-    },
-  };
-  const local = ctx.subagents.registerProvider({ ...provider, name: 'acp', inheritsParentContext: true });
-  assert.equal(tool(), undefined);
-  local();
-  const remove = ctx.subagents.registerProvider(provider);
-  assert.equal(tool(), undefined);
-  config.acpSubagentProvider = 'custom';
-  sync();
-  assert.deepEqual(Object.keys(requiredTool().parameters.properties ?? {}).sort(), ['description', 'prompt']);
-  const controller = new AbortController();
-  const active = run(controller.signal);
-  const request = await started.promise;
-  assert.equal(request.cwd, config.workingDirectory);
-  assert.equal(request.agentOptions, undefined);
-  assert.equal(request.maxDepth, undefined);
-  const queued = new AbortController();
-  const pending = run(queued.signal);
-  assert.equal(opts.limiter.stats.queued, 1);
-  queued.abort(new Error('queue cancelled'));
-  await assert.rejects(pending, /queue cancelled/);
-  controller.abort(new Error('active cancelled'));
-  await assert.rejects(active, /active cancelled/);
-  assert.equal(disposed, 1);
-  assert.equal(opts.limiter.stats.inUse, 0);
-  const release = await opts.limiter.acquire();
-  const stale = run();
-  remove();
-  assert.equal(tool(), undefined);
-  ctx.subagents.registerProvider({ ...provider, async start() {
-    return {
-      id: 'fixture-error' as SubagentRun['id'],
-      result: Promise.resolve<SubagentResult>({ stopReason: 'error', diagnostic: 'safe detail', output: [{ type: 'text', text: 'partial' }] }),
-      async dispose() {},
-    };
-  } });
-  release();
-  await assert.rejects(stale, { name: 'AbortError' });
-  await assert.rejects(run(), /safe detail[\s\S]*partial/);
-  assert.equal(opts.limiter.stats.inUse, 0);
-  config.acpSubagentProvider = 'none';
-  sync();
-  assert.equal(tool(), undefined);
-  config.acpSubagentProvider = 'custom';
-  sync();
-  assert.ok(tool());
-  config.registerSubagentTools = false;
-  sync();
-  assert.equal(tool(), undefined);
-});
-
-if (process.env.DSH_HOST_CHECK) test('official DSH ACP provider drives a fresh stdio child through the bridge', { timeout: 15000 }, async t => {
-  const { ctx, calls, tool, requiredTool, opts, run } = await subagentHost(t);
-  const hostPlugin = (name: string) => import('@deepseek-ai/dsh-' + name);
-  const { default: LocalSubprocess } = await hostPlugin('subprocess-local');
-  const acp = await hostPlugin('subagent-acp');
-  await ctx.plugin(LocalSubprocess);
-  const plugin = ctx.plugin(acp, { command: process.execPath, args: ['--experimental-strip-types', server, '--fixed'] });
-  await plugin;
-  const reply = await run();
-  assert.equal(reply.kind, 'foreground');
-  assert.deepEqual(requiredTool().output?.presentationMeta?.({}, reply), { kind: 'foreground', runId: reply.runId });
-  const block = requiredTool().output?.render({}, reply)[0];
-  assert.ok(block?.type === 'text');
-  assert.equal(block.text, 'fixture reply');
-  const second = await run();
-  assert.notEqual(second.runId, reply.runId);
-  const rpc = await calls();
-  const methods = ['initialize', 'session/new', 'session/prompt'];
-  assert.deepEqual(rpc.map(r => r.method), [...methods, ...methods]);
-  assert.equal(rpc[1]!.params.cwd, opts.getConfig().workingDirectory);
-  assert.equal(rpc[2]!.params.prompt[0]!.text, 'Reply once');
-  await plugin.dispose();
-  assert.equal(tool(), undefined);
-  assert.equal(opts.limiter.stats.inUse, 0);
 });

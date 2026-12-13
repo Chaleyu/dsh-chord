@@ -101,7 +101,7 @@ test('apply mounts one configured route and releases tools on scope disposal', a
   ctx.provide('subagents', { getProvider: () => undefined });
   ctx.provide('systemPrompt', { section: register });
   try {
-    apply(ctx, { providerId: 'fixture', additionalAcpAgents: ['none'], uiEnabled: false,
+    apply(ctx, { providerId: 'fixture', codexEnabled: false, uiEnabled: false,
       registerSubagentTools: true, searchOverride: false, cacheDir: scratch(t) });
     assert.deepEqual(routes, ['fixture']);
     assert.ok(tools.has('subagent_agy_ui'));

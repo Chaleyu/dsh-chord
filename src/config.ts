@@ -17,10 +17,8 @@ export const Config = z.object({
     .string()
     .default(DEFAULT_PROVIDER_ID)
     .description('Provider route ID registered in DeepSeek Harness (e.g. agy-acp).'),
-  additionalAcpAgents: z
-    .array(z.string())
-    .default([])
-    .description('Extra ACP agents to mount, by discovery id (codex, claude, opencode, …). Empty mounts every detected backend; "none" mounts only agy.'),
+  codexEnabled: z.boolean().default(true).description('Register the native Codex App Server when available.'),
+  codexPath: z.string().default('').description('Optional path to the codex executable.'),
   providerName: z
     .string()
     .default(DEFAULT_PROVIDER_NAME)
@@ -35,14 +33,14 @@ export const Config = z.object({
     .string()
     .default('')
     .volatile()
-    .description('Optional working directory passed to `agy acp` (leave empty to use an isolated temp directory).'),
+    .description('Optional working directory for Antigravity and Codex. Codex defaults to the DSH session directory.'),
   poolSize: z
     .natural()
     .min(1)
     .max(MAX_POOL_SIZE)
     .default(DEFAULT_POOL_SIZE)
     .volatile()
-    .description('Concurrency limit shared by local ACP providers, search, subagents and image tools.'),
+    .description('Concurrency limit shared by local providers, search, subagents and image tools.'),
   queueLimit: z.natural().min(0).max(4096).default(DEFAULT_QUEUE_LIMIT).volatile()
     .description('Maximum waiting requests per queue. Zero rejects requests when busy. / 每个队列的等待上限，0 表示忙时立即拒绝。'),
   queueTimeoutMs: z.natural().min(1).max(3600000).default(DEFAULT_QUEUE_TIMEOUT_MS).volatile()
@@ -103,7 +101,7 @@ export const Config = z.object({
     .boolean()
     .default(true)
     .volatile()
-    .description('Attempt lossless ACP `session/load` recovery across worker restarts before falling back to structured transcript replay.'),
+    .description('Restore Antigravity ACP sessions and persist native Codex threads across restarts.'),
   proxy: z
     .string()
     .default('')
@@ -123,12 +121,7 @@ export const Config = z.object({
     .boolean()
     .default(true)
     .volatile()
-    .description('Register subagent_agy_ui and the optional subagent_acp tool.'),
-  acpSubagentProvider: z
-    .string()
-    .default('acp')
-    .volatile()
-    .description('Provider name configured in @deepseek-ai/dsh-subagent-acp. Set to "none" to disable subagent_acp.'),
+    .description('Register subagent_agy_ui.'),
   readImageAgy: z
     .boolean()
     .default(true)
@@ -249,9 +242,8 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
   return {
     providerId,
     providerName,
-    additionalAcpAgents: Array.isArray(plain.additionalAcpAgents)
-      ? plain.additionalAcpAgents.map((id) => String(id).trim()).filter((id) => id.length > 0)
-      : [],
+    codexEnabled: plain.codexEnabled !== false,
+    codexPath: text(plain.codexPath),
     agyPath,
     workingDirectory,
     queueLimit: clampNatural(plain.queueLimit, DEFAULT_QUEUE_LIMIT, 0, 4096),
@@ -271,7 +263,6 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
     searchOverride: plain.searchOverride !== false,
     delegationGuide: plain.delegationGuide !== false,
     registerSubagentTools: plain.registerSubagentTools !== false,
-    acpSubagentProvider: text(plain.acpSubagentProvider) ?? 'acp',
     readImageAgy: plain.readImageAgy !== false,
     agyImageTool: plain.agyImageTool !== false,
     imageModel: text(plain.imageModel),

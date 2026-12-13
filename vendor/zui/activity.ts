@@ -139,7 +139,7 @@ function pickAvatars(children: Agent[]) {
     .sort((left, right) => Number(left.running) - Number(right.running));
 }
 
-export const agentTools = ['subagent', 'subagent_fork', 'subagent_acp', 'subagent_agy_ui'] as const;
+export const agentTools = ['subagent', 'subagent_fork', 'subagent_acp', 'subagent_agy_ui', 'subagent_codex', 'subagent_claude_code'] as const;
 const isAgentTool = (name: string) => agentTools.some(tool => name === tool);
 
 const BEFORE_HISTORY = 'before';

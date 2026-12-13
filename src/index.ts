@@ -4,10 +4,10 @@ import { AgyAcpAdapter } from './adapter.js';
 import { registerAcpProvider } from './providers.js';
 import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
-import { detectAcpCapableAgents, mountAgents } from './agents.js';
+import { mountAgents } from './agents.js';
 import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
-import { driverForAgent } from './drivers/generic.js';
+import { registerCodex } from './codex/provider.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
@@ -19,7 +19,7 @@ import {
 import { applySearchTakeover, providerSelectionEditor } from './tools/provider-selection.js';
 import { AgySearchProvider } from './tools/search-provider.js';
 import { registerAgySearchTool } from './tools/search-tool.js';
-import { bindAcpSubagentTool, registerAgySubagentTool } from './tools/subagent-tool.js';
+import { registerAgySubagentTool } from './tools/subagent-tool.js';
 
 export const name = 'dsh-chord';
 
@@ -31,7 +31,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const settings = () => resolveBridgeConfig(config);
   const initial = settings();
 
-  const settingsNs = 'acp-bridge';
+  const settingsNs = name;
 
   let disposed = false;
 
@@ -53,28 +53,12 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
 
   const adapter = registerAcpProvider(ctx, { driver: agyDriver, getConfig: settings, limiter, loadImage });
   const mountedBackends = new Map([[agyDriver.id, initial.providerId]]);
-  const wanted = new Set(initial.additionalAcpAgents.map((id) => id.toLowerCase()));
-  const detectedAgents = wanted.has('none') ? [] : detectAcpCapableAgents();
-  for (const agent of detectedAgents) {
-    if (agent.id === agyDriver.id || (wanted.size > 0 && !wanted.has(agent.id))) continue;
-    const providerId = agent.id + '-acp';
-    try {
-      const driver = driverForAgent(agent, agyDriver.clientInfo.version);
-      registerAcpProvider(ctx, {
-        driver, limiter, loadImage,
-        cacheFile: 'dsh-acp-bridge-catalog-' + agent.id + '.json',
-        getConfig: () => ({
-          ...settings(), providerId, providerName: agent.name + ' (ACP)',
-          agyPath: agent.path, defaultModel: undefined,
-        }),
-      });
-      mountedBackends.set(agent.id, providerId);
-    } catch (error) {
-      ctx.logger?.warn?.('dsh-chord: skipped ACP backend ' + agent.id + ': ' + String(error));
-    }
+  if (initial.codexEnabled && initial.providerId !== 'codex-native') {
+    const route = registerCodex(ctx, settings, limiter);
+    if (route) mountedBackends.set('codex', route);
   }
   const routes = [...mountedBackends.values()].join(',');
-  ctx.logger?.info?.('dsh-chord: ACP provider routes: ' + routes);
+  ctx.logger?.info?.('dsh-chord: local provider routes: ' + routes);
 
   const tracker = installSessionModelTracker(ctx, initial.providerId);
   const disposers: Array<() => void> = [];
@@ -147,10 +131,8 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   };
   syncGuide();
 
-  const syncAcpSubagent = bindAcpSubagentTool(ctx, limiter, settings);
   let disposeSubagent: (() => void) | undefined;
   const syncSubagent = (): void => {
-    syncAcpSubagent();
     const enabled = settings().registerSubagentTools;
     if (enabled && disposeSubagent === undefined) {
       disposeSubagent = registerAgySubagentTool(ctx, {

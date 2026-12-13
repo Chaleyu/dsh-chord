@@ -4,9 +4,9 @@
 
 # DSH Chord
 
-将本地 ACP 代理接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。
+将 Antigravity ACP 和原生 Codex 接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。
 
-Use local ACP agents in DeepSeek Harness (DSH). Choose a model, limit concurrency, customize the interface and check the current model’s balance or quota.
+Use Antigravity ACP and native Codex in DeepSeek Harness (DSH). Choose a model, limit concurrency, customize the interface and check the current model’s balance or quota.
 
 ## 安装 / Install
 
@@ -14,9 +14,9 @@ Use local ACP agents in DeepSeek Harness (DSH). Choose a model, limit concurrenc
 
 Use Node.js 22.13 or later and a [supported DSH version](docs/compatibility.md). Run `agy login` for Antigravity. Authenticate other agents with their own CLI.
 
-从本项目的旧版 `dsh-acp-bridge` 迁移时，请先备份配置并移除旧版，避免重复注册。在 `cordis.patch.yml` 中保留 `id: acp-bridge`，若该条目有 `name: dsh-acp-bridge`，请改为 `name: dsh-chord`。若已安装独立的 `dsh-zui`，请先停用。
+升级前备份配置。插件入口和设置命名空间统一为 `dsh-chord`。若桌面配置 `cordis.patch.yml` 中已有 `id: acp-bridge` 的覆盖项，请把该项的 ID 改为 `dsh-chord`，保留原配置。旧包 `dsh-acp-bridge` 和独立 `dsh-zui` 请先停用。模型选择器和额度圆环的显示偏好会自动迁移。
 
-When migrating from this project's former `dsh-acp-bridge` package, back up your profile and remove the old package first. In `cordis.patch.yml`, keep `id: acp-bridge` and change `name: dsh-acp-bridge` to `name: dsh-chord` if present. Disable standalone `dsh-zui` to avoid duplicate registrations.
+Back up your profile. Update any existing `id: acp-bridge` override to `id: dsh-chord` and keep its settings. Disable the former `dsh-acp-bridge` package and standalone `dsh-zui` before enabling Chord. Picker and sidebar preferences migrate automatically.
 
 **GitHub**
 
@@ -40,14 +40,15 @@ dsh plugin --profile desktop add dsh-chord
 | 代理 / Agent | 命令 / Command | 默认路由 / Default route |
 | --- | --- | --- |
 | Antigravity | `agy acp --stdio` | `agy-acp` |
-| Gemini CLI | `gemini --experimental-acp` | `gemini-acp` |
-| Claude Code | `claude-code-acp` or `claude-agent-acp` | `claude-acp` |
-| Codex CLI | `codex-acp` | `codex-acp` |
-| OpenCode | `opencode acp` | `opencode-acp` |
+| Codex | `codex app-server` | `codex-native` |
 
-设置页只列出已挂载的提供方。默认注册 Antigravity，并在启动时探测其他代理。可在 `acp-bridge` 配置中用 `additionalAcpAgents: [codex, claude]` 限制额外代理，或用 `[none]` 只保留 Antigravity。挂载成功不代表已登录，模型为空时可运行下方诊断命令。
+**Codex 主模型**　安装 Codex CLI 并执行 `codex login`，重新启用插件，在主模型选择器中选择 Codex 和推理档位。使用本机 Codex 配置，支持文本流式回复。每轮启动独立的 App Server 进程，按 DSH 会话和目录恢复原生线程。当前使用只读沙箱，拒绝交互式权限请求，暂不转发 DSH 工具或图片。原生 Codex 会在本机保存对话，详见[配置说明](docs/configuration.md)。
 
-Settings lists mounted providers only. Antigravity is registered by default. Other agents are discovered at startup. Set `additionalAcpAgents: [codex, claude]` in the `acp-bridge` profile entry to limit extra agents or `[none]` to keep only Antigravity. If a mounted provider has no models, check its sign-in and run the diagnostics below.
+**Codex main model**　Install Codex CLI, run `codex login`, reload Chord and choose Codex in the main model picker. Each text turn starts a fresh App Server process and can resume a saved thread. Codex runs with a read-only sandbox and no interactive approvals. DSH tools and image input are not forwarded.
+
+**迁移**　ACP 仅保留 Antigravity。原 `codex-acp`、`claude-acp`、`gemini-acp`、`opencode-acp` 会话需手动重新选模型。移除旧配置 `additionalAcpAgents` 和 `acpSubagentProvider`。DSH 官方子智能体可独立启用。
+
+**Migration**　Reselect a model for sessions using retired ACP routes. Remove the two obsolete settings above. Official DSH subagents remain independent.
 
 ## 设置与模型 / Settings and models
 
@@ -76,34 +77,12 @@ The capsules above the composer show to-do progress and the active task count. O
 | --- | --- |
 | `agy_web_search` | 每次 1–3 个查询，每个查询占一个并发名额。 / Search with 1–3 queries, one slot per query. |
 | `subagent_agy_ui` | 可后台执行并继续对话的 UI 子代理。Antigravity 主模型禁止自我委派。 / Run a UI subagent with background execution and follow-ups. Antigravity cannot delegate to itself. |
-| `subagent_acp` | 调用已挂载的官方 ACP 子代理，在前台等待结果。 / Wait for a one-shot task through the mounted ACP provider. |
 | `read_image_agy` | 读取本地图片和附件，为文本模型转述图片。 / Describe files and image attachments for text models. |
 | `agy_image` | 通过 agy CLI 生图或改图，校验格式、尺寸、比例和字节数。 / Generate or edit images via agy and validate format, dimensions, aspect ratio and size. |
 
 Antigravity 使用本机 CLI 登录态。启动 agy 时会移除 `GEMINI_API_KEY`、`GOOGLE_API_KEY`、`AGY_ADC_AUTH` 和 `DSH_AGY_LOCAL_KEY`。回环 MCP 桥仅监听 `127.0.0.1` 的随机端口，DSH 工具沿用宿主审批。调用宿主工具前释放并发名额，避免并发为 1 时互相等待。**生图使用 `--dangerously-skip-permissions` 跳过本机 CLI 的交互确认**，可通过 `agyImageTool: false` 关闭。
 
 Antigravity uses local CLI sign-in. The agy child environment omits the four variables above. The MCP bridge listens on a random loopback port and leaves DSH tool approval to the host. It releases its slot before invoking a host tool so a limit of one can work. **Image generation skips interactive CLI confirmation with `--dangerously-skip-permissions`.** Set `agyImageTool: false` to disable it.
-
-## 官方 ACP 子代理 / Official ACP subagent
-
-在提供 `subagents` 和 `subprocess` 服务的 DSH 配置中，安装与宿主同版本的 `@deepseek-ai/dsh-subagent-acp` 并挂载它。已有提供方时无需重复挂载。以下补丁以本机已登录的 Antigravity 为例。
-
-Install the matching version of `@deepseek-ai/dsh-subagent-acp` in a DSH profile with the `subagents` and `subprocess` services. Skip this patch if the provider is already mounted. This example uses a local, signed-in Antigravity CLI.
-
-```yaml
-- insert:
-    - id: subagent-acp
-      name: '@deepseek-ai/dsh-subagent-acp'
-      config:
-        providerName: acp
-        command: agy
-        args: [acp, --stdio]
-        permission: reject
-```
-
-桥接器按名称和能力匹配提供方。挂载后自动注册 `subagent_acp`，卸载后撤销。自定义名称请在桥接配置文件中将 `acpSubagentProvider` 设为对应的 `providerName`。若已有同名工具，请设置 `acpSubagentProvider: none`。每次调用都在当前工作目录启动新进程，仅传入任务，不共享对话历史，不能续聊。模型、工具和权限由子进程及官方插件管理。示例会拒绝所有 ACP 权限请求。原有 `subagent_agy_ui` 仍支持后台运行和续聊。
-
-The bridge matches the provider by name and capabilities, adding or removing `subagent_acp` as the provider loads or unloads. For a custom name, set `acpSubagentProvider` in the bridge profile to its `providerName`. Set `acpSubagentProvider: none` if another tool already uses this name. Each call runs a fresh process in the current working directory with a self-contained task and no parent history or follow-up messages. The child and official plugin control the model, tools and permissions. This example rejects all ACP permission requests. The existing `subagent_agy_ui` still supports background runs and follow-ups.
 
 ## 诊断 / Diagnostics
 
@@ -116,9 +95,9 @@ node dist/cli.js doctor
 node dist/cli.js doctor --all --json
 ```
 
-默认检查 agy。`--all` 检查全部已检测到的后端，执行握手并创建空会话，不发送模型提示。任何检查失败都会保留其他结果并返回非零状态。找不到命令时检查 PATH 和适配器，登录失败时检查对应 CLI 的状态目录权限。
+默认检查 agy。`--all` 同时查询本机 Codex 模型目录，无需发送对话。未安装 Codex 时返回 `available: false`。
 
-The default check covers agy. `--all` checks all detected backends by initializing ACP and creating an empty session without sending a prompt. A failure preserves other results and returns a nonzero exit status. Check PATH and the adapter for missing commands, and the CLI state directory permissions for login failures.
+The default check covers agy. Add `--all` to query the Codex model catalog without sending a prompt. The CLI probe uses `CODEX_PATH` or automatic detection.
 
 <a id="development"></a>
 ## 开发与验证 / Development

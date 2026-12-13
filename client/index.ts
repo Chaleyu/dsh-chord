@@ -29,6 +29,14 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        for (const key of ['model-picker', 'sidebar-quota']) {
+          try {
+            const saved = window.localStorage.getItem('acp-bridge:' + key);
+            if (saved !== null && window.localStorage.getItem('dsh-chord:' + key) === null) {
+              window.localStorage.setItem('dsh-chord:' + key, saved);
+            }
+          } catch {}
+        }
         for (const registration of [zui, settings]) {
           try {
             const feature = registration.factory(require);
