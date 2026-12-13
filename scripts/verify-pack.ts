@@ -20,6 +20,7 @@ const required = [
   'NOTICE.md',
   'LICENSES/ZCode-APACHE-2.0.txt',
   'LICENSES/LobeHub-MIT.txt',
+  'LICENSES/decimal.js-light-MIT.txt',
   'docs/configuration.md',
   'docs/compatibility.md',
   'cordis.patch.yml',

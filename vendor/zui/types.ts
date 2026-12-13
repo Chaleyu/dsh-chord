@@ -33,6 +33,9 @@ export type Usage = { kind: string; type: string; name: string; usedPct: number 
 export type Snapshot = {
   kind: 'ok';
   fetchedAt: number;
+  balance?: number;
+  balanceHint?: { label: string; amount: string }[] | null;
+  cachedRate?: boolean;
   wallets?: { label: string; amount: string }[];
   windows?: Usage[];
   level?: string | null;
@@ -114,7 +117,7 @@ export type Services = {
 };
 
 export type Workflow = { name: string; turn?: number; status: string; phases?: { members?: { status: string }[] }[] };
-export type Account = Store<number> & { usageUrl?: string; load?: Load; refreshes: Store<number> };
+export type Account = Store<number> & { usageUrl?: string; load?: (currency: 'CNY' | 'USD') => Promise<QuotaResult>; refreshes: Store<number> };
 export type Models = { directoryFor(sessionId: string): { store: Store<Directory> } };
 export type AccountState = { view?: { status: string; links?: { usageUrl?: string } }; failed?: boolean };
 

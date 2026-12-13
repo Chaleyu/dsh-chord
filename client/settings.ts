@@ -1,3 +1,4 @@
+import { CURRENCY_PREF, displayCurrency } from './exchange';
 import type { ReactNode } from 'react';
 import type {
   SettingsFormActions,
@@ -5,6 +6,7 @@ import type {
   SettingsFormShell,
   SettingsFieldState,
 } from '@deepseek-ai/dsh-client-ui-primitives';
+import { BALANCE_PREF, DEFAULT_THRESHOLDS, readThresholds, validThresholds } from './balance';
 import type { RequireModule } from './index';
 
 const FIELDS = ['poolSize', 'idleMinutes'] as const;
@@ -67,6 +69,12 @@ function factory(require: RequireModule) {
       pickerTitle: '增强模型选择器',
       pickerHint:
         '厂商图标双栏面板与思考强度滑杆，兼容原生模型菜单的插件选项（如智能体团队）。关闭后使用 DSH 原生模型选择器。',
+      currencyTitle: 'API 余额显示币种',
+      currencyAuto: '跟随语言',
+      currencyHint: '悬停只显示所选币种。两种币种共用以下门限，换算时仅向 Frankfurter 查询汇率。',
+      yellow: ['API 余额黄线', '充值余额低于此值时显示黄色，否则显示绿色。修改后立即生效。'],
+      red: ['API 余额红线', '充值余额低于此值时显示红色。不含赠送余额。'],
+      thresholdError: '金额须非负，最多两位小数，红线须低于黄线。',
       quotaTitle: '侧栏显示余额与额度',
       quotaHint: '悬停查看 DeepSeek 余额或 GLM 额度，点击查看明细。双环的外环和数字表示 5 小时已用比例，内环表示每周已用比例。其他提供方自动隐藏。',
     },
@@ -93,6 +101,12 @@ function factory(require: RequireModule) {
       pickerTitle: 'Enhanced model picker',
       pickerHint:
         'Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.',
+      currencyTitle: 'API balance currency',
+      currencyAuto: 'Follow language',
+      currencyHint: 'The tooltip shows one currency. Both currencies share the thresholds below. Only rates are requested from Frankfurter.',
+      yellow: ['API balance warning', 'Yellow below this amount, green otherwise. Changes apply immediately.'],
+      red: ['API balance critical level', 'The ring turns red below this amount after conversion. Bonuses are excluded.'],
+      thresholdError: 'Use nonnegative amounts with up to two decimals. Red must be below yellow.',
       quotaTitle: 'Balance and quota in the sidebar',
       quotaHint:
         'Hover for your DeepSeek balance or GLM quota. Click for details. With two rings, the outer ring and number show 5-hour usage, and the inner ring shows weekly usage. Hidden for other providers.',
@@ -305,9 +319,35 @@ function factory(require: RequireModule) {
     return [value, set] as const;
   }
 
+  function BalanceSettings({ t, currency }: CopyProps & { currency: string }) {
+    const [draft, setDraft] = useState(() => {
+      const { yellow, red } = readThresholds();
+      return { yellow: String(yellow), red: String(red) };
+    });
+    const amount = (text: string) => /^\d+(?:\.\d{1,2})?$/.test(text.trim()) ? Number(text) : NaN;
+    const values = (fields: typeof draft) => ({ yellow: amount(fields.yellow), red: amount(fields.red) });
+    const invalid = !validThresholds(values(draft));
+    return h('div', { className: 'acpb-thresholds' }, (['yellow', 'red'] as const).map(key => {
+      const edit = (text: string) => {
+        const next = { ...draft, [key]: text };
+        setDraft(next);
+        const thresholds = values(next);
+        if (validThresholds(thresholds)) writePref(BALANCE_PREF, JSON.stringify(thresholds));
+      };
+      return h(P.SettingsValueField, {
+        key, id: 'acpb-balance-' + key, label: t[key][0] + ' (' + currency + ')', hint: t[key][1],
+        text: draft[key], numeric: true, disabled: false, invalid, invalidLabel: t.thresholdError,
+        overridden: draft[key] !== String(DEFAULT_THRESHOLDS[key]), overriddenLabel: t.overridden,
+        resetLabel: t.reset, onEdit: edit, onReset: () => edit(String(DEFAULT_THRESHOLDS[key])),
+      });
+    }));
+  }
+
   function AppearanceSettings({ t }: CopyProps) {
     const [picker, setPicker] = usePref(PICKER_PREF, 'panel');
     const [quota, setQuota] = usePref(QUOTA_PREF, 'on');
+    const [preference, setPreference] = usePref(CURRENCY_PREF, 'auto');
+    const currency = displayCurrency(t === COPY.zh ? 'zh' : 'en', preference);
     return h(
       React.Fragment,
       null,
@@ -336,6 +376,18 @@ function factory(require: RequireModule) {
             onChange: (next) => setQuota(next ? 'on' : 'off'),
           }),
         }),
+        h(Row, {
+          title: t.currencyTitle,
+          hint: t.currencyHint,
+          control: h('select', {
+            className: 'acpb-currency', value: preference, 'aria-label': t.currencyTitle,
+            onChange: (event: React.ChangeEvent<HTMLSelectElement>) => setPreference(event.target.value),
+          },
+          h('option', { value: 'auto' }, t.currencyAuto + (preference === 'auto' ? ' (' + currency + ')' : '')),
+          h('option', { value: 'CNY' }, '¥ CNY'),
+          h('option', { value: 'USD' }, '$ USD')),
+        }),
+        h(BalanceSettings, { t, currency }),
       ),
     );
   }
@@ -363,6 +415,8 @@ function factory(require: RequireModule) {
     '.acpb-rowHint{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
     '.acpb-rowControl{max-width:100%;flex:none;display:flex;align-items:center}',
     '.acpb-error{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}',
+    '.acpb-currency{max-width:100%;padding:6px 8px;font:inherit;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}',
+    '.acpb-thresholds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:16px;padding-top:16px}',
     '.acpb-agentList{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px}',
     '.acpb-agent{min-width:0;border:0.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px}',
     '.acpb-agentName{font-size:14px;line-height:22px;font-weight:500}',

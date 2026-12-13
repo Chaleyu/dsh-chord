@@ -76,8 +76,17 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
     value: [{ currency: 'CNY', balance: '1234.569' }, { currency: 'USD', balance: '0.0099999999999999999' }, { currency: 'USD', balance: '-0.001' }],
     bonusWallets: [{ currency: 'CNY', balance: '0' }, { currency: 'USD', balance: '1e-400' }],
   };
+  let requests = 0;
   const bundle = await mountClientBundle(new URL('client.js', root), {
     inspectZui: true, storage: { 'acp-bridge:model-picker': 'native' },
+    fetch: async (url, options) => {
+      requests++;
+      assert.equal(url, 'https://api.frankfurter.dev/v2/rate/USD/CNY');
+      assert.equal(options?.credentials, 'omit');
+      assert.equal(options?.referrerPolicy, 'no-referrer');
+      assert.equal(options?.body, undefined);
+      return Response.json({ base: 'USD', quote: 'CNY', rate: 7 });
+    },
     on: (event, handler) => { events.set(event, handler); return () => events.delete(event); },
     main: { getSnapshot: () => current },
     accountUi: { getSnapshot: () => signedIn, clientMetadata: locale => ({ locale }) },
@@ -103,13 +112,72 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.deepEqual(snap.wallets.map((row: { amount: string }) => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
   const { QuotaPanel, QuotaButton, makeT } = bundle.window.inspectZui;
   const tooltip = QuotaButton({ ...first, quota: { snap }, t: makeT(null, 'zh') }).children[0].props;
-  assert.match(tooltip.label, /账户余额 · ¥1,234.56/);
-  assert.match(tooltip.label, /赠送余额 · <\$0.01/);
+  assert.equal(tooltip.label, '账户余额 · ¥1,234.63 / 赠送余额 · <¥0.01');
+  assert.equal(requests, 1);
+  balance.value = [{ currency: 'CNY', balance: '100' }];
+  balance.bonusWallets = [{ currency: 'CNY', balance: '500' }];
   const trigger = tooltip.children;
   assert.equal(trigger.props['aria-haspopup'], 'dialog');
   assert.equal(trigger.props['aria-expanded'], false);
   assert.equal(trigger.props['aria-label'], 'DeepSeek 余额');
   assert.doesNotMatch(JSON.stringify(trigger), /1,234|% left/);
+  const tone = (snapshot: object, error?: string) => QuotaButton({
+    ...first, quota: { snap: snapshot, error }, t: makeT(null, 'en'), lang: 'en',
+  }).children[0].props.children.children[1].props['data-tone'];
+  assert.equal(tone(snap), 'ok');
+  assert.equal(tone(snap, 'offline'), undefined);
+  assert.equal(tone({ ...snap, stale: true }), undefined);
+  const balanceTone = async (amount: string) => {
+    balance.value[0]!.balance = amount;
+    return tone(await first.load());
+  };
+  assert.equal(await balanceTone('100'), 'ok');
+  assert.equal(await balanceTone('99.9999999999999999999'), 'warn');
+  assert.equal(await balanceTone('20'), 'warn');
+  assert.equal(await balanceTone('19.99'), 'error');
+  assert.equal(await balanceTone('0'), 'error');
+  assert.equal(await balanceTone('-1'), 'error');
+  const settings = bundle.registered.find(entry => entry.name === 'settings.section')!;
+  const sidebarSettings = () => {
+    const appearance = settings.Component({}).children[2];
+    return appearance.type(appearance.props).children[1].children;
+  };
+  const fields = () => {
+    const panel = sidebarSettings()[2];
+    return panel.type(panel.props).children[0].map((field: ElementStub) => field.props);
+  };
+  assert.deepEqual(fields().map((field: SlotProps) => field.text), ['100', '20']);
+  fields()[0].onEdit('150.50');
+  fields()[1].onEdit('50');
+  assert.equal(await balanceTone('150.49'), 'warn');
+  assert.equal(await balanceTone('150.50'), 'ok');
+  assert.equal(await balanceTone('49.99'), 'error');
+  assert.equal(await balanceTone('50'), 'warn');
+  for (const invalid of ['-1', '150.50', '200', '', 'foo', '0.001']) fields()[1].onEdit(invalid);
+  assert.equal(fields()[1].text, '50');
+  const select = (value: string) => sidebarSettings()[1].props.control.props.onChange({ target: { value } });
+  select('USD');
+  balance.value = [{ currency: 'CNY', balance: '350' }, { currency: 'USD', balance: '1.25' }];
+  balance.bonusWallets = [{ currency: 'CNY', balance: '70' }];
+  const converted = await card().load();
+  assert.equal(converted.balance, 51.25);
+  const dollarHint = QuotaButton({ ...first, quota: { snap: converted }, t: makeT(null, 'zh') }).children[0].props.label;
+  assert.equal(dollarHint, '账户余额 · $51.25 / 赠送余额 · $10.00');
+  assert.equal(tone(converted), 'warn');
+  assert.equal(fields()[1].text, '50');
+  assert.match(fields()[1].label, /USD/);
+  fields()[1].onEdit('60');
+  assert.equal(tone(converted), 'error');
+  select('auto');
+  assert.equal(fields()[1].text, '60');
+  assert.equal(requests, 1);
+  balance.value = [{ currency: 'CNY', balance: '100' }];
+  fields()[1].onReset();
+  fields()[0].onReset();
+  assert.equal(await balanceTone('49.99'), 'warn');
+  assert.equal(await balanceTone('100'), 'ok');
+  balance.value = [];
+  assert.equal(tone(await first.load()), undefined);
   for (const lang of ['en', 'zh']) {
     const rendered = JSON.stringify(QuotaPanel({ ...first, quota: { snap }, t: makeT(null, lang), lang }));
     assert.match(rendered, lang === 'en' ? /Bonus balance/ : /赠送余额/);
@@ -136,6 +204,41 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.equal((await card().load()).kind, 'failed');
   const failed = QuotaPanel({ ...card(), quota: { error: 'balance' }, t: makeT(null, 'en'), lang: 'en' });
   assert.ok(JSON.stringify(failed).includes(signedIn.view.links.usageUrl));
+});
+
+test('balance conversion follows language and safely handles unavailable rates', async () => {
+  for (const cached of [false, true]) {
+    let requests = 0;
+    const bundle = await mountClientBundle(new URL('client.js', root), {
+      inspectZui: true,
+      storage: cached ? { 'dsh-chord:usd-cny': JSON.stringify({ rate: 7, fetchedAt: Date.now() - 90_000_000 }) } : {},
+      fetch: async () => {
+        requests++;
+        return Response.json({ base: 'CNY', quote: 'USD', rate: 0.14 });
+      },
+      main: { getSnapshot: () => ({ key: 'main' }) },
+      modelDirectories: { directoryFor: () => ({ store: { getSnapshot: () => ({
+        routable: true, current: { provider: 'deepseek-account', model: 'deepseek-v4' },
+      }) } }) },
+      accountUi: { getSnapshot: () => ({ view: { status: 'credential-stored' } }), clientMetadata: () => ({}) },
+      account: { getBalance: async () => ({ ok: true, value: {
+        status: 'ready', value: [{ currency: 'CNY', balance: '140' }], bonusWallets: [],
+      } }) },
+    });
+    const node = bundle.registered.find(e => e.name === 'sidebar.footer.action')!.Component({ wide: true });
+    const load = (lang: string) => node.type({ ...node.props, lang }).props.load();
+    assert.equal((await load('zh-CN')).balance, 140);
+    assert.equal(requests, 0);
+    const [snap] = await Promise.all([load('en'), load('en-US')]);
+    await load('en');
+    assert.equal(requests, 1);
+    assert.equal(snap.balance, cached ? 20 : undefined);
+    const { QuotaButton, makeT } = bundle.window.inspectZui;
+    const hint = QuotaButton({ deepseek: true, lang: 'en', t: makeT(null, 'en'), quota: { snap } }).children[0].props.label;
+    assert.match(hint, cached ? /Account balance · \$20.00.*cached/ : /Conversion unavailable/);
+    assert.doesNotMatch(hint, /¥|0\.14|Frankfurter/);
+    assert.equal(snap.wallets[0].amount, '¥140.00');
+  }
 });
 
 test('subagent cards follow the child session and preserve foreground output and disclosure', async () => {

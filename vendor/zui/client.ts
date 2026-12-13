@@ -1,3 +1,5 @@
+import { displayCurrency, readCurrencyPref, subscribeCurrency, summarizeWallets, type Currency } from '../../client/exchange';
+import { BALANCE_PREF, balanceAmount, readThresholds } from '../../client/balance';
 import { createWidgets } from './widgets';
 import { createDock } from './dock';
 import { createFaces } from './faces';
@@ -81,6 +83,8 @@ const DICTS = {
     'quota.title': 'GLM 额度',
     'quota.deepseek': 'DeepSeek 余额',
     'quota.balance': '账户余额',
+    'quota.fxUnavailable': '暂时无法换算，点击查看原币余额',
+    'quota.fxCached': '使用上次换算数据',
     'quota.bonus': '赠送余额',
     'quota.unavailable': '暂时无法读取账户余额',
     'quota.empty': '暂无额度数据',
@@ -193,6 +197,8 @@ const DICTS = {
     'quota.title': 'GLM quota',
     'quota.deepseek': 'DeepSeek balance',
     'quota.balance': 'Account balance',
+    'quota.fxUnavailable': 'Conversion unavailable. Click for original balances.',
+    'quota.fxCached': 'Using cached conversion data',
     'quota.bonus': 'Bonus balance',
     'quota.unavailable': 'Account balance unavailable',
     'quota.empty': 'No quota data',
@@ -497,10 +503,10 @@ const CSS = [
   '.dsc-quota-value{max-width:100%;overflow-wrap:anywhere;flex:none;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
   '.dsc-quota-value[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
   '.dsc-quota-value[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
-  '.dsc-quota-ring{color:var(--dsw-alias-state-success-primary)}',
+  '.dsc-quota-ring,.dsc-quota-mark[data-tone=ok]{color:var(--dsw-alias-state-success-primary)}',
   '.dsc-quota-ring[data-kind=weekly]{color:var(--dsw-alias-state-business-primary)}',
-  '.dsc-quota-ring[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
-  '.dsc-quota-ring[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
+  '.dsc-quota-ring[data-tone=warn],.dsc-quota-mark[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
+  '.dsc-quota-ring[data-tone=error],.dsc-quota-mark[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
   '.dsc-quota-arc{transition:stroke-dashoffset 300ms ease}',
   '.dsc-quota-reset{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
   '.dsc-quota-foot{padding-top:6px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
@@ -783,19 +789,23 @@ export default {
       return (negative ? '-' : '') + symbol + (amount === '∞' ? magnitude : amount);
     }
 
-    async function fetchBalance(scope: SlotProps): Promise<QuotaResult> {
+    async function fetchBalance(scope: SlotProps, currency: Currency): Promise<QuotaResult> {
       const metadata = scope.accountUi.clientMetadata(scope.locale.getSnapshot().active);
       const result = await scope.remote.account.getBalance(metadata);
       if (result.ok && result.value === null) return { kind: 'unconfigured' };
       if (!result.ok || result.value.status !== 'ready') return { kind: 'failed', error: 'balance' };
       const { value, bonusWallets }: { value: Wallet[]; bonusWallets: Wallet[] } = result.value;
-      const wallets = [
-        ...value.map((wallet) => ({ label: 'quota.balance', amount: formatWallet(wallet) })),
-        ...bonusWallets
-          .filter(({ balance }) => !balance.startsWith('-') && nonzeroBalance(balance))
-          .map((wallet) => ({ label: 'quota.bonus', amount: formatWallet(wallet) })),
+      const bonus = bonusWallets.filter(({ balance }) => !balance.startsWith('-') && nonzeroBalance(balance));
+      const rows = (paid: Wallet[], extra: Wallet[]) => [
+        ...paid.map(wallet => ({ label: 'quota.balance', amount: formatWallet(wallet) })),
+        ...extra.map(wallet => ({ label: 'quota.bonus', amount: formatWallet(wallet) })),
       ];
-      return { kind: 'ok', wallets, fetchedAt: Date.now() };
+      const summary = await summarizeWallets(value, bonus, currency);
+      return {
+        kind: 'ok', wallets: rows(value, bonus), fetchedAt: Date.now(),
+        balance: balanceAmount(summary?.paid?.balance), cachedRate: summary?.cached,
+        balanceHint: summary ? rows(summary.paid ? [summary.paid] : [], summary.bonus ? [summary.bonus] : []) : null,
+      };
     }
 
     function useQuota(load: Load) {
@@ -1296,11 +1306,15 @@ export default {
       const provider = state?.routable ? state.current?.provider : undefined;
       const revision = useSyncExternalStore(account.subscribe, account.getSnapshot);
       const deepseek = provider === 'deepseek-account';
-      const load = deepseek ? account.load : provider === 'zai-coding-cn' ? fetchQuota : undefined;
+      const preference = useSyncExternalStore(subscribeCurrency, readCurrencyPref);
+      const currency = displayCurrency(lang, preference);
+      const accountLoad = account.load;
+      const loadBalance = useMemo(() => accountLoad && (() => accountLoad(currency)), [accountLoad, currency]);
+      const load = deepseek ? loadBalance : provider === 'zai-coding-cn' ? fetchQuota : undefined;
       if (!load) return null;
       return h(QuotaCard, {
-        key: deepseek ? 'account-' + revision : provider,
-          usageUrl: deepseek ? account.usageUrl : QUOTA_USAGE_URL,
+        key: deepseek ? 'account-' + revision + currency : provider,
+        usageUrl: deepseek ? account.usageUrl : QUOTA_USAGE_URL,
         load,
         refreshes: deepseek ? account.refreshes : null,
         deepseek,
@@ -1334,8 +1348,11 @@ export default {
     function quotaHint(quota: QuotaView, t: Translate, label: string) {
       const snap = quota.snap;
       if (quota.error || snap?.stale) return label + ' · ' + t('quota.stale');
-      if (snap?.wallets?.length) {
-        return snap.wallets.map(wallet => t(wallet.label) + ' · ' + wallet.amount).join(' / ');
+      if (snap?.balanceHint === null) return t('quota.fxUnavailable');
+      if (snap?.balanceHint?.length) {
+        const lines = snap.balanceHint.map(wallet => t(wallet.label) + ' · ' + wallet.amount);
+        if (snap.cachedRate) lines.push(t('quota.fxCached'));
+        return lines.join(' / ');
       }
       for (const kind of ['weekly', 'fiveHour', 'tool']) {
         const used = uniqueUsage(snap?.windows ?? EMPTY, kind);
@@ -1350,8 +1367,19 @@ export default {
       const [open, setOpen] = useState(false);
       const anchorRef = useRef<HTMLButtonElement | null>(null);
       const onClose = useCallback(() => setOpen(false), []);
+      const [thresholds, setThresholds] = useState(readThresholds);
+      useEffect(() => {
+        if (!deepseek) return;
+        const sync = () => setThresholds(readThresholds());
+        window.addEventListener(BALANCE_PREF, sync);
+        return () => window.removeEventListener(BALANCE_PREF, sync);
+      }, [deepseek]);
       const label = t(deepseek ? 'quota.deepseek' : 'quota.title');
       const stale = Boolean(quota.error || quota.snap?.stale);
+      const balance = quota.snap?.balance;
+      const tone = deepseek && !stale && balance !== undefined
+        ? balance < thresholds.red ? 'error' : balance < thresholds.yellow ? 'warn' : 'ok'
+        : undefined;
       const rows = stale ? EMPTY : quota.snap?.windows ?? EMPTY;
       const five = uniqueUsage(rows, 'fiveHour');
       const week = uniqueUsage(rows, 'weekly');
@@ -1369,7 +1397,7 @@ export default {
         'data-dual': dual,
         'data-stale': stale,
         onClick: () => setOpen(value => !value),
-      }, dual ? five + '%' : null, rings || h('span', { className: 'dsc-quota-mark', 'aria-hidden': true }));
+      }, dual ? five + '%' : null, rings || h('span', { className: 'dsc-quota-mark', 'data-tone': tone, 'aria-hidden': true }));
       return h(React.Fragment, null,
         primitives?.Tooltip
           ? h(primitives.Tooltip, { label: hint, side: 'top', portal: true, disabled: open, children: trigger })
@@ -2128,7 +2156,7 @@ export default {
         });
         let lang = 'en';
         try {
-          const active = ctx.locale?.getLocale?.()?.active;
+          const active = ctx.locale?.getLocale?.()?.active ?? ctx.locale?.getSnapshot?.()?.active;
           if (typeof active === 'string') lang = active.toLowerCase().startsWith('zh') ? 'zh' : 'en';
         } catch (error) {
           lang = 'en';
@@ -2136,7 +2164,7 @@ export default {
 
         const currentLang = () => {
           try {
-            const active = ctx.locale?.getLocale?.()?.active;
+            const active = ctx.locale?.getLocale?.()?.active ?? ctx.locale?.getSnapshot?.()?.active;
             if (typeof active === 'string') return active.toLowerCase().startsWith('zh') ? 'zh' : 'en';
           } catch (error) {}
           return lang;
@@ -2282,7 +2310,7 @@ export default {
         const account = {
           ...createRevisionSource(),
           refreshes: createRevisionSource(),
-          load: undefined as Load | undefined,
+          load: undefined as Account['load'],
           usageUrl: undefined as string | undefined,
         };
         ctx.inject(['accountUi', 'remote', 'remote.account'], (scope) => {
@@ -2292,7 +2320,7 @@ export default {
             const usageUrl = typeof link === 'string' && link.startsWith('https://') ? link : undefined;
             if (!reset && signedIn === Boolean(account.load) && usageUrl === account.usageUrl) return;
             account.usageUrl = usageUrl;
-            account.load = signedIn ? () => fetchBalance(scope) : undefined;
+            account.load = signedIn ? currency => fetchBalance(scope, currency) : undefined;
             account.bump();
           };
           scope.on('account-ui/change', update);

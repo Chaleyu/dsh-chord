@@ -55,6 +55,18 @@ config:
 
 ## 侧栏额度 / Sidebar quota
 
+在「设置 → DSH Chord → 侧栏」选择 API 余额币种。默认跟随语言，中文用人民币，英文用美元。悬停时只显示所选币种的充值余额合计和正数赠送余额合计，点击可查看各钱包原币明细。
+
+In **Settings → DSH Chord → Sidebar**, choose the API balance currency. The default follows the interface language, using CNY for Chinese and USD for English. Hover to see separate paid and positive bonus totals in one currency. Click for the original wallet amounts.
+
+人民币和美元共用一组门限，按显示币种的充值余额判断，不计赠送余额。默认 ≥ 100 为绿色，20 至不足 100 为黄色，低于 20 为红色。门限可设到分，红线须低于黄线。修改后立即生效并保存在本机。
+
+Both currencies use the same numeric thresholds, applied to the paid balance in the display currency. The ring is green at 100 or more, yellow from 20 to below 100, and red below 20. Use up to two decimal places and keep red below yellow. Changes apply immediately and are saved locally.
+
+仅在需要换算时查询 [Frankfurter](https://frankfurter.dev/) 的 USD/CNY 参考汇率。换算在本机完成，余额和账号信息不会发送给汇率服务。汇率缓存 24 小时。离线时沿用上次有效数据并提示，没有缓存时可点击查看原币明细。
+
+When conversion is needed, the client requests the USD/CNY reference rate from [Frankfurter](https://frankfurter.dev/). Conversion happens locally without sending balances or account details. Rates are cached for 24 hours. If a refresh fails, a notice indicates that the last known rate is in use. Without a cached rate, click for the original amounts.
+
 在「设置 → DSH Chord」打开「侧栏显示余额与额度」。`deepseek-account` 使用 DSH 登录账号，无需额外配置。下表仅适用于 `zai-coding-cn`，请确保额度凭据与模型使用的账号一致。外环为 5 小时剩余额度，内环为每周剩余额度。悬停优先显示每周剩余比例或账户余额，点击查看全部明细。同类窗口重复或用量未知时只显示明细，未知值标为 `--`。
 
 Enable **Balance and quota in the sidebar** in **Settings → DSH Chord**. The `deepseek-account` route uses your DSH sign-in. The settings below apply only to `zai-coding-cn`. Use a quota credential for the same account as the model. The outer ring shows the remaining five-hour quota and the inner ring the remaining weekly quota. Hover for the weekly percentage left or account balance. Click for all details. Duplicate or unknown windows still appear in the list without a ring. Unknown values show `--`.

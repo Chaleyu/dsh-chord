@@ -7,6 +7,7 @@ type Dispose = () => void;
 type EventHandler = (state: object, reset: boolean) => void;
 interface Options {
   inspectZui?: boolean;
+  fetch?: typeof fetch;
   dockEntries?: SlotProps[];
   storage?: Record<string, string>;
   missingServices?: string[];
@@ -197,7 +198,7 @@ export async function mountClientBundle(file: URL, options: Options = {}) {
   };
 
   new Function('window', 'document', 'fetch', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', code)(
-    window, document, async () => Response.json({}), noop, noop, noop, noop,
+    window, document, options.fetch ?? (async () => Response.json({})), noop, noop, noop, noop,
   );
   if (!loads[0]) throw new Error('Missing client module');
   const module = loads[0].factory(requireModule);

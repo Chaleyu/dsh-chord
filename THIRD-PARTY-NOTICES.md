@@ -4,6 +4,12 @@
 本项目对原始代码的修改仍按 MIT 许可证发布；本项目整体许可见 LICENSE。
 上述项目与本项目无隶属关系，本声明不构成任何形式的背书。
 
+## decimal.js-light
+
+余额换算使用 decimal.js-light 2.5.1，详见 [MIT 许可](LICENSES/decimal.js-light-MIT.txt)。
+
+The client bundles decimal.js-light 2.5.1 for currency conversion under the [MIT license](LICENSES/decimal.js-light-MIT.txt).
+
 ## Simple Icons
 
 模型选择器内嵌 [Simple Icons 的小米图标](https://github.com/simple-icons/simple-icons/blob/7dad6e38d8e8b8081e75d0a6d9a245e4d3f3e097/icons/xiaomi.svg)原文件。图标集采用 [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/7dad6e38d8e8b8081e75d0a6d9a245e4d3f3e097/LICENSE.md)，商标归小米所有。

@@ -1,6 +1,6 @@
 {
   "name": "dsh-chord",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "icon": "./icon.svg",
   "description": "DSH Chord brings local ACP agents, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",
@@ -98,6 +98,7 @@
     "@types/node": "^22.13.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "decimal.js-light": "2.5.1",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "yaml": "^2.9.1"
