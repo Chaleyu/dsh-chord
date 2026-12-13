@@ -5,7 +5,7 @@ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 import { record } from '../acp-wire.js';
 import { blocksToPlainText, cleanSystemPromptText, extractSystemPrompt } from '../session-history.js';
 import type { ImageRelay } from '../tools/image-understanding.js';
-import type { Approval } from './approval.js';
+import type { Approval, Permission } from './approval.js';
 import { Handoffs, toolBlock, toolDirectory } from './tools.js';
 import { CodexServer } from './server.js';
 
@@ -40,6 +40,7 @@ interface SessionOptions {
   resume: boolean;
   convert?: ImageRelay;
   signal: AbortSignal;
+  mode: Permission;
   approval?: Approval;
   handoffs: Handoffs;
   timeoutMs: number;
@@ -62,21 +63,38 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
   const candidate = binding && binding.fingerprint === tools.fingerprint && binding.count < history.length &&
     hash(history.slice(0, binding.count)) === binding.digest ? binding : undefined;
   signal.throwIfAborted();
-  const continuation = session.handoffs.take(options, cwd, tools.fingerprint,
+  const auto = session.mode === 'auto';
+  const sandbox = auto ? 'read-only' : session.mode;
+  const ask = auto || sandbox === 'danger-full-access' ? undefined : session.approval;
+  const fingerprint = hash([tools.fingerprint, session.mode, Boolean(ask)]);
+  const continuation = session.handoffs.take(options, cwd, fingerprint,
     count => hash(history.slice(0, count)), session.maxBytes);
   const server = continuation?.server ?? new CodexServer(binary, cwd, signal);
   let parked = false;
   try {
-    server.bind(signal, session.approval);
+    server.bind(signal, ask);
     const start = async () => {
       await server.initialize();
+      const workspace = sandbox === 'workspace-write';
       const config = {
-        model, cwd, sandbox: 'read-only', approvalPolicy: session.approval ? 'on-request' : 'never', approvalsReviewer: 'user',
-        developerInstructions: [system, tools.specs.length ? 'Use the dsh_ tools for DSH operations. For native file edits use apply_patch and wait for approval. Respect denied actions.' : ''].filter(Boolean).join('\n\n') || undefined,
+        model, cwd, sandbox, approvalPolicy: ask ? 'on-request' : 'never', approvalsReviewer: 'user',
+        runtimeWorkspaceRoots: [cwd],
+        config: workspace ? { sandbox_workspace_write: {
+          writable_roots: [], network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true,
+        } } : undefined,
+        developerInstructions: [system, auto
+          ? 'Use only dsh_ tools for commands and file changes so DSH can review each operation. Stop if unavailable or denied.'
+          : 'Use dsh_ tools for DSH operations and apply_patch for native file edits. Respect denied actions.'].filter(Boolean).join('\n\n'),
       };
       const openThread = async (method: 'thread/start' | 'thread/resume', params: Record<string, unknown>) => {
         const response = await server.request(method, { ...config, ...params });
-        if (!record(response.sandbox) || response.sandbox.type !== 'readOnly' ||
+        const policy = response.sandbox;
+        const expected = workspace ? 'workspaceWrite' : sandbox === 'danger-full-access' ? 'dangerFullAccess' : 'readOnly';
+        if (!record(policy) || policy.type !== expected ||
+            (workspace && (response.cwd !== cwd || !Array.isArray(response.runtimeWorkspaceRoots) ||
+              response.runtimeWorkspaceRoots.length !== 1 || response.runtimeWorkspaceRoots[0] !== cwd ||
+              policy.networkAccess !== false || !policy.excludeTmpdirEnvVar || !policy.excludeSlashTmp ||
+              !Array.isArray(policy.writableRoots) || policy.writableRoots.some(path => path !== cwd))) ||
             response.approvalPolicy !== config.approvalPolicy || response.approvalsReviewer !== 'user') {
           throw new Error('Codex did not confirm the requested sandbox and approval policy');
         }
@@ -134,7 +152,7 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         yield { type: 'block-end', index, block };
         signal.throwIfAborted();
         session.handoffs.park(sessionId, {
-          server, stream, threadId, request, block, cwd, model, fingerprint: tools.fingerprint, prefix: hash(history),
+          server, stream, threadId, request, block, cwd, model, fingerprint, prefix: hash(history),
         }, session.timeoutMs);
         parked = true;
         yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { response: { threadId, callId: block.id } } };

@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
@@ -8,7 +9,7 @@ import type { ResolvedBridgeConfig } from '../types.js';
 import { CODEX, discoverModels } from './catalog.js';
 import type { ImageRelay } from '../tools/image-understanding.js';
 import { Handoffs } from './tools.js';
-import { hostApproval, type Approval } from './approval.js';
+import { hostApproval, hostPermission, type Approval, type Permission } from './approval.js';
 import { runCodex } from './session.js';
 
 function binaryPath(configured = process.env.CODEX_PATH) {
@@ -27,6 +28,7 @@ type Settings = () => ResolvedBridgeConfig;
 type Directory = (options: GenerateOptions, signal: AbortSignal) => Promise<string | undefined>;
 
 export class CodexAdapter extends LlmAdapter {
+  readonly #active = new Map<string, AbortController>();
   readonly #handoffs = new Handoffs();
   readonly #lifetime = new AbortController();
   readonly #sessions = new Map<string, Semaphore>();
@@ -40,6 +42,7 @@ export class CodexAdapter extends LlmAdapter {
     private readonly limiter: Semaphore,
     private readonly directory: Directory,
     private readonly approver?: (options: GenerateOptions) => Approval | undefined,
+    private readonly permission?: (options: GenerateOptions) => Promise<Permission>,
   ) { super(); }
 
   override providerInfo(provider: string) { return { id: provider, name: 'Codex' }; }
@@ -70,7 +73,8 @@ export class CodexAdapter extends LlmAdapter {
 
   async *streamWithImageRelay(options: GenerateOptions, relay?: ImageRelay): AsyncGenerator<StreamChunk> {
     const config = this.settings();
-    const signals = [this.#lifetime.signal];
+    const controller = new AbortController();
+    const signals = [this.#lifetime.signal, controller.signal];
     if (options.signal) signals.push(options.signal);
     if (config.requestTimeoutMs) signals.push(AbortSignal.timeout(config.requestTimeoutMs));
     const signal = AbortSignal.any(signals);
@@ -78,11 +82,15 @@ export class CodexAdapter extends LlmAdapter {
     const gate = key ? this.#sessions.get(key) ?? new Semaphore(1, this.settings) : undefined;
     if (key && gate) this.#sessions.set(key, gate);
     const unlock = await gate?.acquire(signal);
+    if (key) this.#active.set(key, controller);
     try {
       this.limiter.setLimit(config.poolSize);
       let release: (() => void) | undefined = await this.limiter.acquire(signal);
       try {
-        const workspace = config.workingDirectory || await this.directory(options, signal);
+        const root = !config.workingDirectory || (key && this.permission) ? await this.directory(options, signal) : undefined;
+        const workspace = config.workingDirectory || root;
+        const synced = key && root && (!config.workingDirectory || await realpath(root) === await realpath(config.workingDirectory));
+        const mode = synced && this.permission ? await this.permission(options) : 'read-only';
         const cwd = resolve(workspace || tmpdir());
         const stateDir = join(config.cacheDir ?? join(homedir(), '.dsh', 'state'), 'dsh-chord', 'codex');
         const convert: ImageRelay | undefined = relay && (async messages => {
@@ -93,15 +101,21 @@ export class CodexAdapter extends LlmAdapter {
           return converted;
         });
         yield* runCodex(options, {
-          binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions, convert,
+          binary: this.binary, mode, cwd, stateDir, signal, resume: config.resumeSessions, convert,
           handoffs: this.#handoffs, timeoutMs: config.requestTimeoutMs, maxBytes: config.maxToolOutputBytes,
           approval: workspace && options.sessionId && options.purpose === undefined ? this.approver?.(options) : undefined,
         });
       } finally { release?.(); }
     } finally {
+      if (key) this.#active.delete(key);
       unlock?.();
       if (key && gate && !gate.stats.inUse && !gate.stats.queued) this.#sessions.delete(key);
     }
+  }
+
+  interrupt(id: string) {
+    this.#active.get(id)?.abort(new Error('DSH permissions or working directory changed'));
+    this.#handoffs.interrupt(id);
   }
 
   dispose() { this.#lifetime.abort(); this.#handoffs.dispose(); }
@@ -113,7 +127,12 @@ export function registerCodex(ctx: Context, settings: Settings, limiter: Semapho
   const adapter = new CodexAdapter(binary, settings, limiter, async (options, signal) => {
     const agent = options.sessionId && ctx.get('agents')?.get(options.sessionId);
     if (agent) return ctx.get('workingDirectory')?.ensure(agent, signal);
-  }, options => hostApproval(ctx, options));
+  }, options => hostApproval(ctx, options), options => hostPermission(ctx, options));
+  ctx.on('session/event', (session, event) => {
+    if (['permission/preset', 'approval/policy', 'sandbox/mode', 'working-directory/change'].includes(event.type)) {
+      adapter.interrupt(session.id);
+    }
+  });
   const directory = ctx.llm.registerConfigurableProviders([{
     provider: CODEX, displayName: 'Codex', settingsNs: 'dsh-chord', settingsPath: [],
     declared: false, nativeAuth: { env: [], oauth: true },

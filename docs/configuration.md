@@ -44,11 +44,29 @@ config:
 
 The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and digests of history and tool definitions. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text.
 
-**写入与审批**　Codex 默认使用只读沙箱。主会话有工作目录和 DSH 审批服务时，原生补丁通过 `codex_apply_patch` 先列出文件数量、操作和路径，再展示工作目录和完整差异。移动操作会列出原路径和目标路径。沙箱外命令通过 `codex_command` 展示命令、目录、附加权限、网络目标和请求原因（如有），可能影响工作区以外的文件。请核对内容后再允许。只有 DSH 返回 `allowed-once` 才放行当次操作。审批内容会进入 DSH 会话审计记录。拒绝、取消、审批不可用或请求长期授权时不放行。跨工作区、符号链接、硬链接、受保护目录及审批说明超过 32,000 字符的补丁会被拒绝。
+**会话权限**　主会话的工作目录与 DSH 一致时，每轮启动和恢复线程都读取 DSH 权限。切换权限会中断进行中的 Codex 请求。无法确认权限时退回只读沙箱。
+
+| DSH 选择 | Codex 行为 |
+| --- | --- |
+| 仅可查看 | 使用只读沙箱，写入需单次审批。 |
+| 工作区内修改 | 普通工作区文件可直接写入。沙箱外命令仍需审批。 |
+| 完全权限 | 仅在本会话明确选中时生效。原生命令和工作区外写入无需逐次审批。 |
+| 自动审查 | 原生沙箱只读且禁止提权。要求模型通过 DSH 工具执行命令和修改文件，由宿主审查。 |
+
+**单次审批**　单文件请求显示为长胶囊，点击文件名查看完整差异。多个文件和沙箱外命令默认展开。主会话有工作目录和 DSH 审批服务时，原生补丁通过 `codex_apply_patch` 先列出文件数量、操作和路径，再展示工作目录和完整差异。移动操作会列出原路径和目标路径。沙箱外命令通过 `codex_command` 展示命令、目录、附加权限、网络目标和请求原因（如有），可能影响工作区以外的文件。请核对内容后再允许。只有 DSH 返回 `allowed-once` 才放行当次操作。审批内容会进入 DSH 会话审计记录。拒绝、取消、审批不可用或请求长期授权时不放行。跨工作区、符号链接、硬链接、受保护目录及审批说明超过 32,000 字符的补丁会被拒绝。
 
 **工具桥接**　通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 的实验性 `dynamicTools` 接口注册当前会话已加载的工具，名称带 `dsh_` 前缀。DSH 执行工具并按自己的权限策略处理，文本结果返回同一轮 Codex。工具清单变化时从 DSH 历史新建线程。等待工具结果期间重启会中断当前轮次，请先核对执行结果，避免重复操作。
 
-**Writes and approvals**　Codex runs in a read-only sandbox. In a main session with a workspace and the DSH approval service, review the patch or command before granting one-time access. The approval lists file actions and paths before the full patch. Command requests show the working directory, command, extra permissions, network target and reason when provided. Commands outside the sandbox can affect other directories. DSH records the approval details. Rejection, cancellation, missing approval and persistent access requests grant no access.
+**Session permissions**　When the main session uses the DSH workspace, Chord reads the DSH selection on start and resume. Switching permissions interrupts the active Codex request. Unknown modes fall back to a read-only sandbox.
+
+| DSH selection | Codex behavior |
+| --- | --- |
+| Read only | Writes require one-time approval. |
+| Workspace write | Ordinary workspace edits proceed directly. Commands outside the sandbox require approval. |
+| Full access | Only an explicit selection in this session enables native commands and writes outside the workspace without individual prompts. |
+| Auto review | The native sandbox stays read-only without escalation. Codex is instructed to use DSH tools for commands and edits so DSH can review them. |
+
+**One-time approvals**　Select the file name in the pill to inspect the diff. Multiple files and commands outside the sandbox open expanded. In a main session with a workspace and the DSH approval service, review the patch or command before granting one-time access. The approval lists file actions and paths before the full patch. Command requests show the working directory, command, extra permissions, network target and reason when provided. Commands outside the sandbox can affect other directories. DSH records the approval details. Rejection, cancellation, missing approval and persistent access requests grant no access.
 
 **Tool bridge**　The experimental Codex `dynamicTools` API exposes loaded DSH tools under the `dsh_` prefix. DSH executes them under its own policy and returns text to the same Codex turn. Changed tool definitions start a new thread with DSH history. A restart interrupts pending tool calls. Check their effects before retrying.
 

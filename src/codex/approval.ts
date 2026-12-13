@@ -128,3 +128,32 @@ export async function decideApproval(
     return signal.aborted ? denied : { decision: 'accept' };
   } catch { return denied; }
 }
+
+export type Permission = 'read-only' | 'workspace-write' | 'danger-full-access' | 'auto';
+
+export async function hostPermission(ctx: Context, options: GenerateOptions): Promise<Permission> {
+  if (!options.sessionId || options.purpose !== undefined) return 'read-only';
+  const agent = ctx.get('agents')?.get(options.sessionId);
+  const presets: unknown = ctx.get('permissionPresets');
+  if (!agent || !record(presets) || typeof presets.current !== 'function' || typeof presets.resolve !== 'function') return 'read-only';
+  const { session } = agent;
+  const mode: unknown = presets.current(session);
+  if (mode === 'auto') return 'auto';
+  if (mode !== 'workspace-write' && mode !== 'danger-full-access') return 'read-only';
+  const spec: unknown = presets.resolve(mode);
+  if (!record(spec) || spec.sandbox !== mode) return 'read-only';
+  if (mode === 'workspace-write') return spec.approval === 'ask' ? mode : 'read-only';
+  if (spec.approval !== 'never' || ctx.get('approval')?.overrideOf?.(session) !== 'never') return 'read-only';
+  if (!('readEvents' in session) || typeof session.readEvents !== 'function') return 'read-only';
+  const events: unknown = await session.readEvents();
+  if (!Array.isArray(events)) return 'read-only';
+  let previous: unknown;
+  let selected: unknown;
+  for (const event of events) {
+    if (event.type !== 'permission/preset' || !session.isOwnSeq(event.seq)) continue;
+    previous = selected;
+    selected = event.data.preset;
+  }
+  return typeof previous === 'string' && previous !== mode && selected === mode &&
+    identity(ctx.get('agents')?.get(agent.id)) === identity(agent) && presets.current(session) === mode ? mode : 'read-only';
+}

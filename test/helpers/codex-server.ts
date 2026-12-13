@@ -31,7 +31,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method?.startsWith('thread/') || method?.startsWith('turn/')) {
     appendFileSync('calls.jsonl', line + '\n');
     const policy = {
-      sandbox: { type: params.model === 'unsafe' ? 'workspaceWrite' : 'readOnly' },
+      cwd: params.cwd, runtimeWorkspaceRoots: params.runtimeWorkspaceRoots,
+      sandbox: {
+        type: params.model === 'unsafe' || params.sandbox === 'workspace-write' ? 'workspaceWrite' :
+          params.sandbox === 'danger-full-access' ? 'dangerFullAccess' : 'readOnly',
+        writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true,
+      },
       approvalsReviewer: params.approvalsReviewer, approvalPolicy: params.approvalPolicy,
     };
     if (method === 'thread/start') {

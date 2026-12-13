@@ -1,4 +1,4 @@
-import { hostApproval, decideApproval, type Approval } from '../dist/codex/approval.js';
+import { hostApproval, hostPermission, decideApproval, type Approval, type Permission } from '../dist/codex/approval.js';
 import { symlink, chmod, copyFile, mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -26,7 +26,7 @@ async function setup(t: TestContext) {
   const config = resolveBridgeConfig({ cacheDir: dir, workingDirectory: dir, codexPath: binary, requestTimeoutMs: 8000 });
   const settings = () => config;
   const limiter = new Semaphore(1);
-  const open = (ask?: Approval) => new CodexAdapter(binary, settings, limiter, async () => dir, () => ask);
+  const open = (ask?: Approval, permission?: () => Promise<Permission>) => new CodexAdapter(binary, settings, limiter, async () => dir, () => ask, permission);
   const run = async (messages: GenerateOptions['messages'], overrides: Partial<GenerateOptions> = {}) => {
     const adapter = open();
     try {
@@ -294,4 +294,69 @@ test('traced Cordis approval services survive proxy changes but not disposal dur
   disposeOnRequest = true;
   assert.equal(await ask('codex_apply_patch', 'test', signal), false);
   assert.equal(await ask('codex_apply_patch', 'test', signal), false);
+});
+
+test('DSH full access requires an explicit current selection owned by this session', async () => {
+  const ctx = new Context();
+  const options = { provider, model, sessionId, messages: [user('question')] };
+  let mode = 'danger-full-access';
+  let selected = 'auto';
+  let own = true;
+  let initial = true;
+  const session = {
+    readEvents: async () => [
+      { type: 'permission/preset', seq: 0, data: { preset: 'workspace-write' } },
+      { type: 'permission/preset', seq: 1, data: { preset: selected } },
+    ].slice(initial ? 1 : 0),
+    isOwnSeq: () => own,
+  };
+  const agent = { id: sessionId, session };
+  ctx.provide('agents', { get: () => agent });
+  ctx.provide('approval', { overrideOf: () => 'never' });
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+  ctx.provide('permissionPresets', {
+    current: () => mode,
+    resolve: () => ({ sandbox: mode, approval: mode === 'workspace-write' ? 'ask' : 'never' }),
+  });
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+  selected = mode;
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+  initial = false;
+  assert.equal(await hostPermission(ctx, options), 'danger-full-access');
+  assert.equal(await hostPermission(ctx, { ...options, purpose: 'ephemeral' }), 'read-only');
+  own = false;
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+  mode = 'auto';
+  assert.equal(await hostPermission(ctx, options), 'auto');
+  mode = 'workspace-write';
+  assert.equal(await hostPermission(ctx, options), 'workspace-write');
+  mode = 'custom';
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+});
+
+test('native Codex reapplies session permissions on resume and interrupts active turns', async t => {
+  const { open, calls, dir } = await setup(t);
+  let mode: Permission = 'workspace-write';
+  const adapter = open(async () => false, async () => mode);
+  t.after(() => adapter.dispose());
+  const options = { provider, model, sessionId };
+  await Array.fromAsync(adapter.stream({ ...options, messages: [user('question')] }));
+  mode = 'danger-full-access';
+  await Array.fromAsync(adapter.stream({ ...options, messages: history }));
+  mode = 'auto';
+  await Array.fromAsync(adapter.stream({ ...options, messages: [...history, assistant, user('auto')] }));
+  mode = 'read-only';
+  const stream = adapter.stream({ ...options, messages: [user('wait')] });
+  await stream.next();
+  adapter.interrupt(sessionId);
+  await assert.rejects(Array.fromAsync(stream), /permissions/);
+  const requests = (await calls()).filter(c => c.params.sandbox);
+  assert.deepEqual(requests.map(c => [c.method, c.params.sandbox, c.params.approvalPolicy]), [
+    ['thread/start', 'workspace-write', 'on-request'],
+    ['thread/resume', 'danger-full-access', 'never'],
+    ['thread/resume', 'read-only', 'never'],
+    ['thread/start', 'read-only', 'on-request'],
+  ]);
+  assert.deepEqual(requests[0].params.runtimeWorkspaceRoots, [dir]);
+  assert.match(requests[2].params.developerInstructions, /only dsh_/);
 });

@@ -81,6 +81,8 @@ export class Handoffs {
     return pending;
   }
 
+  interrupt(key: string) { this.#live.get(key)?.server.close(); }
+
   dispose() {
     for (const entry of this.#live.values()) entry.server.close();
     this.#live.clear();

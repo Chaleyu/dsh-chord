@@ -753,7 +753,7 @@ test('Codex approvals keep native decisions and show multiline details only for 
   const decisions: string[] = [];
   const entry = {
     key: 'approval:1', kind: 'approval', callId: 'codex-native-12', toolName: 'codex_apply_patch',
-    displayReason: { zh: '文件修改\n修改 a.txt\n-old\n+new', en: 'Edit\nEdit a.txt\n-old\n+new' },
+    displayReason: { zh: '文件修改\n修改 a.txt\n工作目录  /tmp\n\n变更内容\n-old\n+new', en: 'Edit\nEdit a.txt\n-old\n+new' },
     answerable: true, answer: async (value: string) => { decisions.push(value); },
   };
   assert.equal(seat.select({ pendingInteraction: { ...entry, toolName: 'bash' } }), null);
@@ -761,13 +761,15 @@ test('Codex approvals keep native decisions and show multiline details only for 
   const matched = seat.select({ pendingInteraction: entry });
   assert.equal(matched, entry);
   bundle.window.document.documentElement.lang = 'zh-CN';
-  const wrapper = seat.Component({ matched, renderFactorySlot: (name: string, props: SlotProps) => ({ name, props }) });
-  const card = wrapper.children[0];
-  assert.equal(card.name, 'conversation.approval.card');
-  assert.equal(card.props.title, '文件修改');
-  assert.equal(card.props.description, '修改 a.txt\n-old\n+new');
-  assert.equal(card.props.canAnswer(), true);
-  assert.deepEqual(decisions, []);
-  await card.props.onReject();
+  const wrapper = seat.Component({ matched });
+  const card = wrapper.type(wrapper.props);
+  const [header, , body] = card.children[0].children;
+  const [toggle, actions] = header.children;
+  assert.equal(toggle.children[1].children[0], '修改 a.txt');
+  assert.equal(toggle.props['aria-expanded'], false);
+  assert.equal(body.props.hidden, true);
+  assert.deepEqual(Array.from(body.children[1].children[0], (row: SlotProps) => row.props.className), ['removed', 'added']);
+  await actions.children[0].props.onClick();
+  await actions.children[1].props.onClick();
   assert.deepEqual(decisions, ['rejected']);
 });
