@@ -2,6 +2,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/p
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import { Context } from '@deepseek-ai/cordis';
 import { createAssistantMessage, LlmRuntime, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { CodexAdapter, registerCodex } from '../dist/codex/provider.js';
@@ -102,4 +103,31 @@ test('a missing native thread starts from DSH history and restores the new bindi
   assert.notEqual(replacement, thread);
   assert.match((await calls()).at(-1).params.input[0].text, /question.*hello.*next/s);
   assert.equal(await run([...history, assistant, user('continue')]), replacement);
+});
+
+test('restarting with image history reuses the thread without repeating vision, but a different attachment forks', async t => {
+  const { open, limiter, calls } = await setup(t);
+  let descriptions = 0;
+  const image = (id: string) => ({
+    role: 'user' as const, content: [{ type: 'image' as const, attachment: {
+      attachmentId: id as ImageAttachmentRef['attachmentId'], name: 'same.png', width: 8, height: 8, bytes: 20, mediaType: 'image/png' as const,
+    } }],
+  });
+  const round = async (messages: GenerateOptions['messages']) => {
+    const adapter = open();
+    try {
+      await Array.fromAsync(adapter.streamWithImageRelay({ provider, model, sessionId, messages }, async (pending, signal) => {
+        assert.equal(limiter.stats.inUse, 0);
+        return limiter.withSlot(signal, async () => pending.map(m => m.content.some(b => b.type === 'image')
+          ? user('caption ' + ++descriptions) : m));
+      }));
+    } finally { adapter.dispose(); }
+  };
+  await round([image('a')]);
+  await round([image('a'), assistant, user('next')]);
+  assert.equal(descriptions, 1);
+  assert.equal((await calls()).at(-1).params.input[0].text, 'next');
+  await round([image('b'), assistant, user('next'), assistant, user('changed')]);
+  assert.equal(descriptions, 2);
+  assert.equal((await calls()).filter(item => item.method === 'thread/start').length, 2);
 });

@@ -6,6 +6,7 @@ import { findCodexCli, isExecutableFile } from '../binary.js';
 import { Semaphore, waitWithSignal } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
 import { CODEX, discoverModels } from './catalog.js';
+import type { ImageRelay } from '../tools/image-understanding.js';
 import { runCodex } from './session.js';
 
 function binaryPath(configured = process.env.CODEX_PATH) {
@@ -59,7 +60,11 @@ export class CodexAdapter extends LlmAdapter {
     return found;
   }
 
-  override async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
+  override stream(options: GenerateOptions) {
+    return this.streamWithImageRelay(options);
+  }
+
+  async *streamWithImageRelay(options: GenerateOptions, relay?: ImageRelay): AsyncGenerator<StreamChunk> {
     const config = this.settings();
     const signals = [this.#lifetime.signal];
     if (options.signal) signals.push(options.signal);
@@ -71,12 +76,19 @@ export class CodexAdapter extends LlmAdapter {
     const unlock = await gate?.acquire(signal);
     try {
       this.limiter.setLimit(config.poolSize);
-      const release = await this.limiter.acquire(signal);
+      let release: (() => void) | undefined = await this.limiter.acquire(signal);
       try {
         const cwd = resolve(config.workingDirectory || await this.directory(options, signal) || tmpdir());
         const stateDir = join(config.cacheDir ?? join(homedir(), '.dsh', 'state'), 'dsh-chord', 'codex');
-        yield* runCodex(options, { binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions });
-      } finally { release(); }
+        const convert: ImageRelay | undefined = relay && (async messages => {
+          release?.();
+          release = undefined;
+          const converted = await relay(messages, signal);
+          release = await this.limiter.acquire(signal);
+          return converted;
+        });
+        yield* runCodex(options, { binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions, convert });
+      } finally { release?.(); }
     } finally {
       unlock?.();
       if (key && gate && !gate.stats.inUse && !gate.stats.queued) this.#sessions.delete(key);

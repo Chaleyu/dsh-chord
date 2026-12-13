@@ -57,7 +57,8 @@ execFileSync('/usr/bin/tar', ['-xzf', tarball, '-C', target, '--strip-components
 if (updated !== previous) writeFileSync(patch, updated);
 if (migrate) delete pkg.dependencies[legacy];
 const kept = bundles.filter(b => b !== NAME && !(migrate && b === legacy));
-const at = kept.indexOf('@xmanrui/dsh-im');
+const current = bundles.findIndex(b => b === NAME || (migrate && b === legacy));
+const at = current >= 0 ? current : kept.indexOf('@xmanrui/dsh-im');
 kept.splice(at >= 0 ? at : kept.length, 0, NAME);
 pkg.dsh.profile.bundles = kept;
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');

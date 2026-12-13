@@ -40,9 +40,9 @@ config:
 
 ## Codex 主模型 / Native Codex
 
-默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数和摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录或删除原生线程时将从 DSH 文本历史创建新线程。不会自动迁移旧 ACP 会话 ID。
+默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数和摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录或删除原生线程时将从 DSH 文本历史创建新线程。不会自动迁移旧 ACP 会话 ID。启用图片转述时，历史校验使用原始附件 ID，续聊只转述新增图片。
 
-The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and a history digest. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. The native CLI receives the system instructions and conversation text. The adapter requests a read-only sandbox and declines interactive approvals.
+The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and a history digest. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text. The adapter requests a read-only sandbox and declines interactive approvals.
 
 ## 工具 / Tools
 

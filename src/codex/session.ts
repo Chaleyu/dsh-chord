@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 import { record } from '../acp-wire.js';
 import { blocksToPlainText, cleanSystemPromptText, extractSystemPrompt } from '../session-history.js';
+import type { ImageRelay } from '../tools/image-understanding.js';
 import { CodexServer } from './server.js';
 
 interface Binding {
@@ -34,6 +35,7 @@ interface SessionOptions {
   cwd: string;
   stateDir: string;
   resume: boolean;
+  convert?: ImageRelay;
   signal: AbortSignal;
 }
 
@@ -43,9 +45,11 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
   const persistent = Boolean(sessionId && session.resume && options.purpose === undefined);
   const file = join(stateDir, hash([sessionId, cwd, process.env.CODEX_HOME]) + '.json');
   const system = cleanSystemPromptText(extractSystemPrompt(messages, options.system));
-  const history = messages.filter(m => m.role !== 'system').map(m => ({
-    role: m.role, text: blocksToPlainText(m.content),
-  }));
+  const conversation = messages.filter(m => m.role !== 'system');
+  const history = conversation.map(m => {
+    const images = m.content.flatMap(block => block.type === 'image' ? [block.attachment.attachmentId] : []);
+    return { role: m.role, text: blocksToPlainText(m.content), ...(images.length ? { images } : {}) };
+  });
   const binding = persistent ? await readBinding(file) : undefined;
   const candidate = binding && binding.count < history.length &&
     hash(history.slice(0, binding.count)) === binding.digest ? binding : undefined;
@@ -76,7 +80,10 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         if (!(error instanceof Error && /^Codex: (no rollout found for thread id|thread not found)/i.test(error.message))) throw error;
       }
     }
-    const inputs = candidate && threadId ? history.slice(candidate.count) : history;
+    const pending = candidate && threadId ? conversation.slice(candidate.count) : conversation;
+    const converted = session.convert && pending.some(m => m.content.some(block => block.type === 'image'))
+      ? await session.convert(pending, signal) : pending;
+    const inputs = converted.map(m => ({ role: m.role, text: blocksToPlainText(m.content) }));
     const text = inputs.length === 1 && inputs[0]?.role === 'user' ? inputs[0].text :
       inputs.map(item => '[' + item.role + ']\n' + item.text).join('\n\n');
     if (!text.trim()) throw new Error('Codex needs a text prompt');

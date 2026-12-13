@@ -230,9 +230,14 @@ export function registerReadImageTool(ctx: Context, options: ReadImageToolOption
 }
 
 
+export type ImageRelay = (messages: readonly RequestMessage[], signal: AbortSignal) => Promise<RequestMessage[]>;
+
 interface LlmFace {
   resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;
-  adapters?: Map<string, { adapter?: { stream(options: GenerateOptions): AsyncIterable<StreamChunk> } }>;
+  adapters?: Map<string, { adapter?: {
+    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+    streamWithImageRelay?(options: GenerateOptions, relay: ImageRelay): AsyncIterable<StreamChunk>;
+  } }>;
 }
 
 function hasImage(messages: readonly RequestMessage[]): boolean {
@@ -344,6 +349,10 @@ export function installImageRelay(
       const active = llm.adapters?.get(options.provider)?.adapter;
       if (!active || typeof active.stream !== 'function') {
         yield* next();
+        return;
+      }
+      if (active.streamWithImageRelay) {
+        yield* active.streamWithImageRelay(options, convert);
         return;
       }
       const messages = await convert(options.messages, options.signal);
