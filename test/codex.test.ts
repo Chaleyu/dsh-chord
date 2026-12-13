@@ -173,7 +173,7 @@ test('native patches require explicit approval and abort stops a pending prompt'
   await assert.rejects(run(async () => { controller.abort(); return true; }, controller.signal), /abort/i);
   assert.equal(limiter.stats.inUse, 0);
   await assert.rejects(readFile(target), { code: 'ENOENT' });
-  assert.equal(await run(async (name, reason) => name === 'codex_apply_patch' && reason.endsWith('add approved.txt\nOK')), 'accept');
+  assert.equal(await run(async (name, reason) => name === 'codex_apply_patch' && reason.includes('Create  approved.txt') && reason.endsWith('Changes\nOK')), 'accept');
   assert.equal(await readFile(target, 'utf8'), 'OK');
 });
 
@@ -221,4 +221,52 @@ test('DSH approval grants only allowed-once for the current agent in a main turn
   for (outcome of ['rejected', 'cancelled', 'unavailable', 'allowed-once']) {
     assert.equal(await ask('codex_apply_patch', 'patch', new AbortController().signal), outcome === 'allowed-once');
   }
+});
+
+test('DSH receives localized file summaries before the complete changes and refuses stale approvals', async t => {
+  const { dir } = await setup(t);
+  const ctx = new Context();
+  const agent = { id: sessionId };
+  ctx.provide('agents', { get: () => agent });
+  const prompts: { reason: string; displayReason: { en: string; zh: string } }[] = [];
+  ctx.provide('approval', { request: async (req: typeof prompts[number]) => {
+    prompts.push(req);
+    return 'allowed-once';
+  } });
+  const ask = hostApproval(ctx, { provider, model, sessionId, messages: [user('patch')] });
+  const signal = new AbortController().signal;
+  const method = 'item/fileChange/requestApproval';
+  const changes = [
+    { path: 'a.txt', kind: { type: 'add' }, diff: 'line one\n  line two' },
+    { path: 'b.txt', kind: { type: 'update', move_path: 'c.txt' }, diff: '-old\n+new' },
+    { path: 'd.txt', kind: { type: 'delete' }, diff: 'deleted' },
+  ];
+  assert.equal((await decideApproval(method, {}, changes, dir, ask, signal)).decision, 'accept');
+  const prompt = prompts[0]!;
+  assert.equal(prompt.reason, prompt.displayReason.en);
+  assert.match(prompt.displayReason.zh, /3 个文件.*新建  a.txt.*移动  b.txt → c.txt.*删除  d.txt.*工作目录.*变更内容/s);
+  for (const text of Object.values(prompt.displayReason)) {
+    for (const { diff } of changes) assert.ok(text.includes(diff));
+  }
+  const stale: Approval = async () => { changes[0]!.diff = 'replaced'; return true; };
+  assert.equal((await decideApproval(method, {}, changes, dir, stale, signal)).decision, 'decline');
+  changes[0]!.diff = 'x'.repeat(32001);
+  assert.equal((await decideApproval(method, {}, changes, dir, ask, signal)).decision, 'decline');
+  assert.equal(prompts.length, 1);
+});
+
+test('command approval discloses network and extra permissions in both languages', async t => {
+  const { dir } = await setup(t);
+  const command = { cwd: dir, command: 'echo ok', reason: 'test', additionalPermissions: { network: { enabled: true } },
+    networkApprovalContext: { host: 'example.invalid' } };
+  const prompts: string[] = [];
+  const ask: Approval = async (_name, _reason, _signal, display) => {
+    if (display) prompts.push(display.zh, display.en);
+    return false;
+  };
+  const result = await decideApproval('item/commandExecution/requestApproval', command, null, dir, ask, new AbortController().signal);
+  assert.equal(result.decision, 'decline');
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0]!, /沙箱外.*工作目录.*命令.*附加权限.*网络访问.*请求原因/s);
+  for (const text of prompts) assert.match(text, /echo ok.*enabled.*example.invalid.*test/s);
 });

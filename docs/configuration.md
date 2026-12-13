@@ -44,11 +44,11 @@ config:
 
 The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and digests of history and tool definitions. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text.
 
-**写入与审批**　Codex 默认使用只读沙箱。主会话有工作目录和 DSH 审批服务时，原生补丁通过 `codex_apply_patch` 展示目录、路径和差异。沙箱外命令通过 `codex_command` 展示命令、目录和请求的权限，可能影响工作区以外的文件。请核对内容后再允许。只有 DSH 返回 `allowed-once` 才放行当次操作。审批内容会进入 DSH 会话审计记录。拒绝、取消、审批不可用或请求长期授权时不放行。跨工作区、符号链接、硬链接、受保护目录及审批说明超过 32,000 字符的补丁会被拒绝。
+**写入与审批**　Codex 默认使用只读沙箱。主会话有工作目录和 DSH 审批服务时，原生补丁通过 `codex_apply_patch` 先列出文件数量、操作和路径，再展示工作目录和完整差异。移动操作会列出原路径和目标路径。沙箱外命令通过 `codex_command` 展示命令、目录、附加权限、网络目标和请求原因（如有），可能影响工作区以外的文件。请核对内容后再允许。只有 DSH 返回 `allowed-once` 才放行当次操作。审批内容会进入 DSH 会话审计记录。拒绝、取消、审批不可用或请求长期授权时不放行。跨工作区、符号链接、硬链接、受保护目录及审批说明超过 32,000 字符的补丁会被拒绝。
 
 **工具桥接**　通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 的实验性 `dynamicTools` 接口注册当前会话已加载的工具，名称带 `dsh_` 前缀。DSH 执行工具并按自己的权限策略处理，文本结果返回同一轮 Codex。工具清单变化时从 DSH 历史新建线程。等待工具结果期间重启会中断当前轮次，请先核对执行结果，避免重复操作。
 
-**Writes and approvals**　Codex runs in a read-only sandbox. In a main session with a workspace and the DSH approval service, review the patch or command before granting one-time access. Commands outside the sandbox can affect other directories. DSH records the approval details. Rejection, cancellation, missing approval and persistent access requests grant no access.
+**Writes and approvals**　Codex runs in a read-only sandbox. In a main session with a workspace and the DSH approval service, review the patch or command before granting one-time access. The approval lists file actions and paths before the full patch. Command requests show the working directory, command, extra permissions, network target and reason when provided. Commands outside the sandbox can affect other directories. DSH records the approval details. Rejection, cancellation, missing approval and persistent access requests grant no access.
 
 **Tool bridge**　The experimental Codex `dynamicTools` API exposes loaded DSH tools under the `dsh_` prefix. DSH executes them under its own policy and returns text to the same Codex turn. Changed tool definitions start a new thread with DSH history. A restart interrupts pending tool calls. Check their effects before retrying.
 

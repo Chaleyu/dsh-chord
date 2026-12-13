@@ -6,17 +6,19 @@ import { record } from '../acp-wire.js';
 import { waitWithSignal } from '../concurrency.js';
 
 type Dict = Record<string, unknown>;
-export type Approval = (toolName: string, reason: string, signal: AbortSignal) => Promise<boolean>;
+type ApprovalText = { en: string; zh: string };
+export type Approval = (toolName: string, reason: string, signal: AbortSignal, displayReason?: ApprovalText) => Promise<boolean>;
 
 export function hostApproval(ctx: Context, options: GenerateOptions): Approval | undefined {
   if (!options.sessionId || options.purpose !== undefined) return;
   const agent = ctx.get('agents')?.get(options.sessionId);
   const approval = ctx.get('approval');
   if (!agent || !approval) return;
-  return async (toolName, reason, signal) => {
+  return async (toolName, reason, signal, displayReason) => {
     if (ctx.get('agents')?.get(agent.id) !== agent || ctx.get('approval') !== approval) return false;
-    const decision = await approval.request({ agent, toolName, reason, signal });
-    return decision === 'allowed-once' && !signal.aborted && ctx.get('agents')?.get(agent.id) === agent;
+    const request = { agent, toolName, reason, signal, displayReason };
+    const decision = await approval.request(request);
+    return decision === 'allowed-once' && !signal.aborted && ctx.get('approval') === approval && ctx.get('agents')?.get(agent.id) === agent;
   };
 }
 
@@ -44,17 +46,51 @@ async function localPath(root: string, path: unknown): Promise<string> {
 async function describeChanges(cwd: string, changes: unknown) {
   if (!Array.isArray(changes) || !changes.length) throw new Error('Missing patch');
   const root = await realpath(cwd);
-  const details = [root];
+  const entries: { action: 'add' | 'update' | 'delete' | 'move'; name: string; diff: string }[] = [];
+  let length = 0;
   for (const change of changes) {
     if (!record(change) || !record(change.kind) || typeof change.diff !== 'string') throw new Error('Invalid patch');
     const kind = change.kind.type;
     if (kind !== 'add' && kind !== 'update' && kind !== 'delete') throw new Error('Unknown edit');
     const path = await localPath(root, change.path);
     const target = change.kind.move_path;
+    if (target != null && kind !== 'update') throw new Error('Invalid move');
     const move = target == null ? '' : ' → ' + await localPath(root, target);
-    details.push(kind + ' ' + path + move, change.diff);
+    const action: typeof entries[number]['action'] = move ? 'move' : kind;
+    length += path.length + move.length + change.diff.length + 1;
+    if (length > 32000) throw new Error('Patch too large');
+    entries.push({ action, name: path + move, diff: change.diff });
   }
-  return details.join('\n');
+  const format = (lang: keyof ApprovalText) => {
+    const zh = lang === 'zh';
+    const labels = zh
+      ? { add: '新建', update: '修改', delete: '删除', move: '移动' }
+      : { add: 'Create', update: 'Edit', delete: 'Delete', move: 'Move' };
+    const summary = entries.map(({ action, name }) => labels[action] + '  ' + name);
+    const diffs = entries.map(({ diff }, i) => (entries.length > 1 ? summary[i] + '\n' : '') + diff);
+    return [
+      zh ? 'Codex · 仅本次更改 ' + entries.length + ' 个文件' : 'Codex · One-time edit of ' + entries.length + (entries.length === 1 ? ' file' : ' files'),
+      ...summary, (zh ? '工作目录  ' : 'Workspace  ') + root,
+      '', zh ? '变更内容' : 'Changes', diffs.join('\n\n'),
+    ].join('\n');
+  };
+  return { zh: format('zh'), en: format('en') };
+}
+
+function describeCommand(params: Dict): ApprovalText {
+  const format = (zh: boolean) => {
+    const lines = [
+      zh ? 'Codex · 在沙箱外执行一次命令' : 'Codex · Run once outside the sandbox',
+      zh ? '此命令可能影响工作区以外的文件。' : 'This command may affect files outside the workspace.',
+      (zh ? '工作目录  ' : 'Working directory  ') + JSON.stringify(params.cwd),
+      (zh ? '命令  ' : 'Command  ') + JSON.stringify(params.command),
+    ];
+    if (params.additionalPermissions != null) lines.push((zh ? '附加权限  ' : 'Permissions  ') + JSON.stringify(params.additionalPermissions));
+    if (params.networkApprovalContext != null) lines.push((zh ? '网络访问  ' : 'Network  ') + JSON.stringify(params.networkApprovalContext));
+    if (params.reason != null) lines.push((zh ? '请求原因  ' : 'Reason  ') + JSON.stringify(params.reason));
+    return lines.join('\n');
+  };
+  return { zh: format(true), en: format(false) };
 }
 
 export async function decideApproval(
@@ -64,23 +100,21 @@ export async function decideApproval(
   if (!ask || signal.aborted || params.grantRoot != null || params.environmentId != null) return denied;
   try {
     let tool: string;
-    let reason: string;
+    let display: ApprovalText;
     if (method === 'item/fileChange/requestApproval') {
       tool = 'codex_apply_patch';
-      reason = await describeChanges(cwd, changes);
+      display = await describeChanges(cwd, changes);
     } else if (method === 'item/commandExecution/requestApproval') {
       if (params.kind != null && params.kind !== 'command') return denied;
       if (typeof params.command !== 'string' || !params.command.trim() || typeof params.cwd !== 'string') return denied;
       if (params.availableDecisions != null && (!Array.isArray(params.availableDecisions) || !params.availableDecisions.includes('accept'))) return denied;
       tool = 'codex_command';
-      reason = 'Codex 请求在沙箱外执行一次命令 / Run once outside the sandbox\n' +
-        JSON.stringify({ cwd: params.cwd, command: params.command, network: params.networkApprovalContext,
-          permissions: params.additionalPermissions, reason: params.reason }, null, 2);
+      display = describeCommand(params);
     } else return denied;
-    if (reason.length > 32000 || signal.aborted) return denied;
-    const approved = await waitWithSignal(ask(tool, reason, signal), signal);
+    if (Math.max(display.en.length, display.zh.length) > 32000 || signal.aborted) return denied;
+    const approved = await waitWithSignal(ask(tool, display.en, signal, display), signal);
     if (!approved || signal.aborted) return denied;
-    if (tool === 'codex_apply_patch' && await describeChanges(cwd, changes) !== reason) return denied;
+    if (tool === 'codex_apply_patch' && (await describeChanges(cwd, changes)).en !== display.en) return denied;
     return signal.aborted ? denied : { decision: 'accept' };
   } catch { return denied; }
 }
