@@ -1,19 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
-  <title>DSH Chord</title>
+  <title>DSH Chord · 协奏曲</title>
   <defs>
-    <linearGradient id="bridge" gradientUnits="userSpaceOnUse" x1="2" y1="10" x2="22" y2="14">
-      <stop stop-color="#2864ef"/>
-      <stop offset=".5" stop-color="#008bc9"/>
-      <stop offset="1" stop-color="#00a58b"/>
+    <linearGradient id="chord" gradientUnits="userSpaceOnUse" x1="2" y1="10" x2="22" y2="14">
+      <stop stop-color="#376bf4"/>
+      <stop offset=".5" stop-color="#008ed5"/>
+      <stop offset="1" stop-color="#00ab90"/>
     </linearGradient>
   </defs>
-  <g fill="none" stroke="url(#bridge)">
-    <path stroke-width="2.5" d="M3.75 17.25V14a8.25 8.25 0 0 1 16.5 0v3.25"/>
-    <path stroke-width="2" d="M7.5 14a4.5 4.5 0 0 1 9 0"/>
-  </g>
-  <g fill="url(#bridge)">
-    <circle cx="3.75" cy="17.25" r="2.25"/>
-    <circle cx="12" cy="17.25" r="2.25"/>
-    <circle cx="20.25" cy="17.25" r="2.25"/>
+  <g fill="url(#chord)">
+    <path d="M5.25 15.2V6.1Q5.25 4.85 6.5 4.7C12.5 4 15 6 21 1.95Q22.5 1 22.5 2.85V12.2H20.25V6.4Q17.9 7.6 15 7.95V18.7H12.75V8.1Q9 8.05 7.5 8.3V15.2Z"/>
+    <ellipse cx="4.35" cy="16" rx="3.25" ry="2.55" transform="rotate(-24 4.35 16)"/>
+    <ellipse cx="11.85" cy="19.5" rx="3.25" ry="2.55" transform="rotate(-24 11.85 19.5)"/>
+    <ellipse cx="19.35" cy="13" rx="3.25" ry="2.55" transform="rotate(-24 19.35 13)"/>
   </g>
 </svg>

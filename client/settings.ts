@@ -423,17 +423,16 @@ function factory(require: RequireModule) {
     '.acpb-agentId{display:block;margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
   ].join('\n');
 
-  function BridgeIcon({ size = 16 }) {
+  function ChordIcon({ size = 16 }) {
     return h(
       'svg',
       {
-        width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true,
-        fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round',
+        width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true,
+        fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round',
       },
-      h('path', { d: 'M2.5 10.65V8.25a5.5 5.5 0 0 1 11 0v2.4M5.25 8.25a2.75 2.75 0 0 1 5.5 0' }),
-      h('circle', { cx: 2.5, cy: 12, r: 1.35 }),
-      h('circle', { cx: 8, cy: 12, r: 1.35 }),
-      h('circle', { cx: 13.5, cy: 12, r: 1.35 }),
+      h('path', { d: 'M6.4 15.3V6C12 5 16 7.2 21.4 3V12.3M13.9 18.8V5.9' }),
+      ...[[4.35, 16], [11.85, 19.5], [19.35, 13]].map(([cx, cy]) =>
+        h('ellipse', { key: cx, cx, cy, rx: 2.2, ry: 1.65, transform: `rotate(-24 ${cx} ${cy})` })),
     );
   }
 
@@ -472,7 +471,7 @@ function factory(require: RequireModule) {
         ),
       );
       ctx.slots.inject('settings.section.icon', () =>
-        ctx.slots.register({ name: 'settings.section.icon', id: SECTION_ID }, BridgeIcon),
+        ctx.slots.register({ name: 'settings.section.icon', id: SECTION_ID }, ChordIcon),
       );
     } catch (error) {
       console.warn('[dsh-chord] settings section registration failed', error);
