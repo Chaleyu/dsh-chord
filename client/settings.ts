@@ -405,7 +405,8 @@ function factory(require: RequireModule) {
   }
 
   const CSS = [
-    '.chord-approval{padding:4px calc(var(--dsh-composer-side-clearance,0px) + 16px) 10px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}',
+    '[data-slot="conversation.composer"]:has(.chord-approval) > [data-chain-overlay-fallback="conversation.composer"]{display:contents!important}',
+    '.chord-approval{order:-1;flex:none;padding:4px calc(var(--dsh-composer-side-clearance,0px) + 16px) 6px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}',
     '.chord-approval section{margin:auto;max-width:var(--dsh-chat-content-width,740px)}',
     '.chord-approval header,.chord-actions,.chord-toggle{display:flex;align-items:center;gap:6px}',
     '.chord-approval header{padding:6px 8px 6px 15px;border:1px solid var(--dsw-alias-border-l2);border-radius:26px;background:var(--dsw-specific-input-major);flex-wrap:wrap}',
@@ -416,7 +417,7 @@ function factory(require: RequireModule) {
     '.chord-actions{margin-left:auto;flex-wrap:wrap}',
     '.chord-actions button{border-radius:999px}',
     '.chord-approval [role=alert]{padding:4px 16px}',
-    '.chord-review{max-height:min(32vh,260px);overflow:auto;margin:6px 10px 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;border-radius:12px;background:color-mix(in srgb,currentColor 4%,transparent)}',
+    '.chord-review{max-height:min(24vh,210px);overflow:auto;margin:6px 10px 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;border-radius:12px;background:color-mix(in srgb,currentColor 4%,transparent)}',
     '.chord-meta{color:var(--dsw-alias-label-secondary);font-size:12px}',
     '.chord-meta:first-child{color:var(--dsw-alias-label-primary);font-weight:500}',
     '.chord-review pre{margin:7px 0 0;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:8px;overflow:hidden;font:12px/19px ui-monospace,monospace;white-space:pre-wrap}',
