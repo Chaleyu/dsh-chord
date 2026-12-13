@@ -427,10 +427,10 @@ function factory(require: RequireModule) {
     return h(
       'svg',
       {
-        width: size, height: size, viewBox: '-40 -9 180 180', 'aria-hidden': true,
+        width: size, height: size, viewBox: '-34 -3 168 168', 'aria-hidden': true,
         fill: 'none', stroke: 'currentColor',
       },
-      h('path', { transform: 'translate(-8 0) scale(1.16 1)', d: 'M36 104C18 94 33 72 58 71C82 70 100 80 100 97C100 114 80 125 53 125C23 125 0 112 0 91C0 70 25 56 46 44C65 33 76 23 70 15C62 4 34 16 40 39L68 134C73 151 59 162 40 162C23 162 12 155 12 145C12 131 34 130 34 143C34 148 31 151 27 152C42 160 65 152 60 136L32 41C25 19 42 0 62 0C78 0 87 14 82 29C75 50 45 58 25 75C1 95 25 117 53 117C75 117 90 107 85 94C79 77 31 80 36 104Z', fill: 'currentColor', stroke: 'none' }),
+      h('path', { transform: 'translate(49 81) skewX(10) scale(1.29 1) translate(-50 -81)', d: 'M35 101C18 92 32 72 58 71C82 70 100 78 100 96C100 115 79 126 53 126C22 126 0 112 0 91C0 69 23 55 44 42C63 30 72 23 67 17C60 8 36 17 42 38L70 134C75 151 60 162 40 162C22 162 10 155 10 145C10 130 36 129 36 143C36 146 35 149 32 151C46 154 62 149 58 138L29 42C22 18 42 0 62 0C80 0 89 15 84 31C77 54 46 59 26 76C5 95 26 114 53 114C73 114 86 106 81 96C74 81 33 83 37 100Q37.6 102.2 35 101Z', fill: 'currentColor', stroke: 'none' }),
     );
   }
 
