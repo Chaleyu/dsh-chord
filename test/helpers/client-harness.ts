@@ -135,7 +135,6 @@ export async function mountClientBundle(file: URL, options: Options = {}) {
   const dockListeners = new Set<() => void>();
   const ctx = {
     slots: {
-      factory: (name: string) => name === 'conversation.approval.card' ? {} : undefined,
       entries(name: string) {
         return [
           ...(options.dockEntries ?? []),

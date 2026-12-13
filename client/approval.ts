@@ -25,7 +25,6 @@ interface CardProps {
 
 export interface ApprovalContext {
   slots: {
-    factory?(name: string): unknown;
     inject(name: string, setup: () => unknown): unknown;
     register(options: {
       name: string;
@@ -39,9 +38,8 @@ export function registerApproval(ctx: ApprovalContext, require: RequireModule, c
   const card = 'conversation.approval.card';
   const composer = 'conversation.composer';
   const h = require('react').createElement;
-  ctx.slots.inject(composer, () => {
-    if (!ctx.slots.factory?.(card)) return;
-    return ctx.slots.register({
+  ctx.slots.inject('conversation.approval.detail', () =>
+    ctx.slots.inject(composer, () => ctx.slots.register({
       name: composer,
       priority: 0,
       select({ pendingInteraction: entry }) {
@@ -60,6 +58,6 @@ export function registerApproval(ctx: ApprovalContext, require: RequireModule, c
         onAllow: () => matched.answer('allowed-once'),
         onReject: () => matched.answer('rejected'),
       }));
-    });
-  });
+    })),
+  );
 }
