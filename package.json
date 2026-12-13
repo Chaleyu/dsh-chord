@@ -1,6 +1,6 @@
 {
   "name": "dsh-chord",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "icon": "./icon.svg",
   "description": "DSH Chord brings Antigravity ACP, native Codex, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",
@@ -28,6 +28,7 @@
       "types": "./dist/core.d.ts",
       "default": "./dist/core.js"
     },
+    "./locale/*.json": "./locale/*.json",
     "./client": "./client.js",
     "./package.json": "./package.json"
   },
@@ -36,6 +37,7 @@
   },
   "files": [
     "icon.svg",
+    "locale",
     "dist",
     "!dist/**/*.js.map",
     "client.js",

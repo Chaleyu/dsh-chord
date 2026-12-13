@@ -6,8 +6,21 @@ import { randomUUID } from 'node:crypto';
 if (process.argv[2] !== 'app-server') throw new Error('expected app-server');
 const send = (frame: object) => console.log(JSON.stringify(frame));
 let threadId = '';
+let pending = '';
+
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params, result } = JSON.parse(line);
+  if (!method && pending) {
+    const turn = { id: pending, status: 'completed' };
+    const base = { threadId, turnId: pending, itemId: 'reply' };
+    if (id === 'patch' && result.decision === 'accept') writeFileSync('approved.txt', 'OK');
+    const delta = id === 'patch' ? result.decision : result.contentItems[0].text;
+    writeFileSync(threadId, JSON.stringify(turn));
+    send({ method: 'item/agentMessage/delta', params: { ...base, delta } });
+    send({ method: 'turn/completed', params: { threadId, turn } });
+    pending = '';
+    continue;
+  }
   const reply = (result: object) => send({ id, result });
   if (method === 'initialize') reply({ userAgent: 'fixture' });
   else if (method === 'model/list') {
@@ -17,13 +30,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     ], defaultReasoningEffort: 'low' }, { model: 'hidden', hidden: true }], nextCursor: params.cursor ? null : 'more' });
   } else if (method?.startsWith('thread/') || method?.startsWith('turn/')) {
     appendFileSync('calls.jsonl', line + '\n');
+    const policy = {
+      sandbox: { type: params.model === 'unsafe' ? 'workspaceWrite' : 'readOnly' },
+      approvalsReviewer: params.approvalsReviewer, approvalPolicy: params.approvalPolicy,
+    };
     if (method === 'thread/start') {
       threadId = randomUUID();
-      reply({ thread: { id: threadId, ephemeral: params.ephemeral } });
+      reply({ ...policy, thread: { id: threadId, ephemeral: params.ephemeral } });
     } else if (method === 'thread/resume') {
       threadId = params.threadId;
       if (!existsSync(threadId)) send({ id, error: { code: -32600, message: 'no rollout found for thread id ' + threadId } });
-      else reply({ thread: { id: threadId, turns: [] } });
+      else reply({ ...policy, thread: { id: threadId, turns: [] } });
     } else if (method === 'thread/turns/list') {
       reply({ data: [JSON.parse(readFileSync(threadId, 'utf8'))] });
     } else if (method === 'turn/start') {
@@ -31,6 +48,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       const base = { threadId, turnId: turn.id, itemId: 'a' };
       send({ method: 'item/agentMessage/delta', params: { ...base, threadId: 'unrelated', delta: 'ignore' } });
       reply({ turn });
+      if (params.input[0].text === 'patch') {
+        pending = turn.id;
+        const changes = [{ kind: { type: 'add' }, path: 'approved.txt', diff: 'OK' }];
+        send({ method: 'item/started', params: { ...base, item: { id: 'a', type: 'fileChange', changes } } });
+        send({ id: 'patch', method: 'item/fileChange/requestApproval', params: base });
+        continue;
+      }
+      if (params.input[0].text === 'bridge') {
+        pending = turn.id;
+        send({ id: 'call', method: 'item/tool/call', params: { ...base, callId: 'c', tool: 'dsh_lookup', arguments: {} } });
+        continue;
+      }
       if (params.input[0].text === 'wait') {
         send({ method: 'item/agentMessage/delta', params: { ...base, delta: 'pending' } });
         continue;

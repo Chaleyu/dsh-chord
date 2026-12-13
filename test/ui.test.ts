@@ -555,7 +555,7 @@ test('bridge and appearance share the only settings page', async () => {
     bundle.window.document.documentElement.lang = lang;
     const page: ElementStub = section.Component({});
     const [agents, config, appearance] = page.children;
-    assert.equal(agents.props.t.label, 'DSH Chord');
+    assert.equal(agents.props.t.label, lang === 'en' ? 'DSH Chord' : '协奏曲');
     assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local providers' : '本地模型提供方');
     const panel = config.children[0];
     const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });

@@ -7,6 +7,8 @@ import { Semaphore, waitWithSignal } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
 import { CODEX, discoverModels } from './catalog.js';
 import type { ImageRelay } from '../tools/image-understanding.js';
+import { Handoffs } from './tools.js';
+import { hostApproval, type Approval } from './approval.js';
 import { runCodex } from './session.js';
 
 function binaryPath(configured = process.env.CODEX_PATH) {
@@ -25,6 +27,7 @@ type Settings = () => ResolvedBridgeConfig;
 type Directory = (options: GenerateOptions, signal: AbortSignal) => Promise<string | undefined>;
 
 export class CodexAdapter extends LlmAdapter {
+  readonly #handoffs = new Handoffs();
   readonly #lifetime = new AbortController();
   readonly #sessions = new Map<string, Semaphore>();
   #models: LlmResolvedModelInfo[] = [];
@@ -36,6 +39,7 @@ export class CodexAdapter extends LlmAdapter {
     private readonly settings: Settings,
     private readonly limiter: Semaphore,
     private readonly directory: Directory,
+    private readonly approver?: (options: GenerateOptions) => Approval | undefined,
   ) { super(); }
 
   override providerInfo(provider: string) { return { id: provider, name: 'Codex' }; }
@@ -78,7 +82,8 @@ export class CodexAdapter extends LlmAdapter {
       this.limiter.setLimit(config.poolSize);
       let release: (() => void) | undefined = await this.limiter.acquire(signal);
       try {
-        const cwd = resolve(config.workingDirectory || await this.directory(options, signal) || tmpdir());
+        const workspace = config.workingDirectory || await this.directory(options, signal);
+        const cwd = resolve(workspace || tmpdir());
         const stateDir = join(config.cacheDir ?? join(homedir(), '.dsh', 'state'), 'dsh-chord', 'codex');
         const convert: ImageRelay | undefined = relay && (async messages => {
           release?.();
@@ -87,7 +92,11 @@ export class CodexAdapter extends LlmAdapter {
           release = await this.limiter.acquire(signal);
           return converted;
         });
-        yield* runCodex(options, { binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions, convert });
+        yield* runCodex(options, {
+          binary: this.binary, cwd, stateDir, signal, resume: config.resumeSessions, convert,
+          handoffs: this.#handoffs, timeoutMs: config.requestTimeoutMs, maxBytes: config.maxToolOutputBytes,
+          approval: workspace && options.sessionId && options.purpose === undefined ? this.approver?.(options) : undefined,
+        });
       } finally { release?.(); }
     } finally {
       unlock?.();
@@ -95,7 +104,7 @@ export class CodexAdapter extends LlmAdapter {
     }
   }
 
-  dispose() { this.#lifetime.abort(); }
+  dispose() { this.#lifetime.abort(); this.#handoffs.dispose(); }
 }
 
 export function registerCodex(ctx: Context, settings: Settings, limiter: Semaphore) {
@@ -104,7 +113,7 @@ export function registerCodex(ctx: Context, settings: Settings, limiter: Semapho
   const adapter = new CodexAdapter(binary, settings, limiter, async (options, signal) => {
     const agent = options.sessionId && ctx.get('agents')?.get(options.sessionId);
     if (agent) return ctx.get('workingDirectory')?.ensure(agent, signal);
-  });
+  }, options => hostApproval(ctx, options));
   const directory = ctx.llm.registerConfigurableProviders([{
     provider: CODEX, displayName: 'Codex', settingsNs: 'dsh-chord', settingsPath: [],
     declared: false, nativeAuth: { env: [], oauth: true },

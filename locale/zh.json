@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "协奏曲",
+    "description": "接入 Antigravity 和原生 Codex，支持模型切换、工具调用、权限审批、子智能体跟踪和额度查看。"
+  }
+}

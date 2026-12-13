@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/Chaleyu/dsh-chord/main/icon.svg" width="112" height="112" alt="DSH Chord">
 </p>
 
-# DSH Chord
+# DSH Chord · 协奏曲
 
 将 Antigravity ACP 和原生 Codex 接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。
 
@@ -25,7 +25,7 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-chord
 dsh plugin --profile desktop list
 ```
 
-如需固定版本，在 GitHub 地址后加 `#<commit-sha>`。启用后刷新界面，打开「设置 → DSH Chord」。本地开发安装见[开发与验证](#development)。
+如需固定版本，在 GitHub 地址后加 `#<commit-sha>`。启用后刷新界面，打开「设置 → 协奏曲」。本地开发安装见[开发与验证](#development)。
 
 Append `#<commit-sha>` to pin a revision. Enable the plugin, reload the interface and open **Settings → DSH Chord**. For a local build, see [Development](#development).
 
@@ -42,9 +42,9 @@ dsh plugin --profile desktop add dsh-chord
 | Antigravity | `agy acp --stdio` | `agy-acp` |
 | Codex | `codex app-server` | `codex-native` |
 
-**Codex 主模型**　安装 Codex CLI 并执行 `codex login`，重新启用插件，在主模型选择器中选择 Codex 和推理档位。使用本机 Codex 配置，支持文本流式回复。每轮启动独立的 App Server 进程，按 DSH 会话和目录恢复原生线程。当前使用只读沙箱，拒绝交互式权限请求，暂不转发 DSH 工具或图片。原生 Codex 会在本机保存对话，详见[配置说明](docs/configuration.md)。
+**Codex 主模型**　安装 Codex CLI 并执行 `codex login`，重新启用插件，在主模型选择器中选择 Codex 和推理档位。使用本机 Codex 配置，支持文本流式回复。每轮启动独立的 App Server 进程，按 DSH 会话和目录恢复原生线程。可调用当前会话的 DSH 工具，并通过 DSH 逐次审批 Codex 原生文件补丁和沙箱外命令。原生 Codex 会在本机保存对话，详见[配置说明](docs/configuration.md)。
 
-**Codex main model**　Install Codex CLI, run `codex login`, reload Chord and choose Codex in the main model picker. Each text turn starts a fresh App Server process and can resume a saved thread. Codex runs with a read-only sandbox and no interactive approvals. DSH tools and image input are not forwarded.
+**Codex main model**　Install Codex CLI, run `codex login`, reload Chord and choose Codex in the main model picker. Each text turn starts a fresh App Server process and can resume a saved thread. Codex can call DSH tools and request one-time approval through DSH for native patches and commands outside its read-only sandbox.
 
 **迁移**　ACP 仅保留 Antigravity。原 `codex-acp`、`claude-acp`、`gemini-acp`、`opencode-acp` 会话需手动重新选模型。移除旧配置 `additionalAcpAgents` 和 `acpSubagentProvider`。DSH 官方子智能体可独立启用。
 

@@ -47,7 +47,7 @@ function factory(require: RequireModule) {
 
   const COPY = {
     zh: {
-      label: 'DSH Chord',
+      label: '协奏曲',
       bridgeConfigTitle: '桥接配置',
       poolSize: ['并发上限', '所有本地后端共享，可设为 1 至 8。'],
       idleMinutes: ['空闲回收（分钟）', '超过此时间后关闭空闲会话，填 0 保持常驻。'],

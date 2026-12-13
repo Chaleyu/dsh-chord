@@ -1,6 +1,6 @@
 # 高级配置 / Advanced configuration
 
-在 DSH 配置中编辑已有的 `dsh-chord` 条目。日常设置只需在「设置 → DSH Chord」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
+在 DSH 配置中编辑已有的 `dsh-chord` 条目。日常设置只需在「设置 → 协奏曲」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
 
 Edit the existing `dsh-chord` entry in the DSH profile. **Settings → DSH Chord** exposes `poolSize` and `idleMinutes`. Re-enable the plugin after changing provider registrations or the quota route.
 
@@ -40,9 +40,17 @@ config:
 
 ## Codex 主模型 / Native Codex
 
-默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数和摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录或删除原生线程时将从 DSH 文本历史创建新线程。不会自动迁移旧 ACP 会话 ID。启用图片转述时，历史校验使用原始附件 ID，续聊只转述新增图片。
+默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数、历史摘要和工具清单摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录或删除原生线程时将从 DSH 文本历史创建新线程。不会自动迁移旧 ACP 会话 ID。启用图片转述时，历史校验使用原始附件 ID，续聊只转述新增图片。
 
-The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and a history digest. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text. The adapter requests a read-only sandbox and declines interactive approvals.
+The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and digests of history and tool definitions. Disable `resumeSessions` to use ephemeral threads. Forks and divergent histories start fresh with DSH text history. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text.
+
+**写入与审批**　Codex 默认使用只读沙箱。主会话有工作目录和 DSH 审批服务时，原生补丁通过 `codex_apply_patch` 展示目录、路径和差异。沙箱外命令通过 `codex_command` 展示命令、目录和请求的权限，可能影响工作区以外的文件。请核对内容后再允许。只有 DSH 返回 `allowed-once` 才放行当次操作。审批内容会进入 DSH 会话审计记录。拒绝、取消、审批不可用或请求长期授权时不放行。跨工作区、符号链接、硬链接、受保护目录及审批说明超过 32,000 字符的补丁会被拒绝。
+
+**工具桥接**　通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 的实验性 `dynamicTools` 接口注册当前会话已加载的工具，名称带 `dsh_` 前缀。DSH 执行工具并按自己的权限策略处理，文本结果返回同一轮 Codex。工具清单变化时从 DSH 历史新建线程。等待工具结果期间重启会中断当前轮次，请先核对执行结果，避免重复操作。
+
+**Writes and approvals**　Codex runs in a read-only sandbox. In a main session with a workspace and the DSH approval service, review the patch or command before granting one-time access. Commands outside the sandbox can affect other directories. DSH records the approval details. Rejection, cancellation, missing approval and persistent access requests grant no access.
+
+**Tool bridge**　The experimental Codex `dynamicTools` API exposes loaded DSH tools under the `dsh_` prefix. DSH executes them under its own policy and returns text to the same Codex turn. Changed tool definitions start a new thread with DSH history. A restart interrupts pending tool calls. Check their effects before retrying.
 
 ## 工具 / Tools
 
@@ -61,7 +69,7 @@ The `codex-native` route reads models and reasoning levels from Codex. Codex own
 
 ## 侧栏额度 / Sidebar quota
 
-在「设置 → DSH Chord → 侧栏」选择 API 余额币种。默认跟随语言，中文用人民币，英文用美元。悬停提示和点击圆环后的明细均按所选币种分别显示充值余额合计和正数赠送余额合计。
+在「设置 → 协奏曲 → 侧栏」选择 API 余额币种。默认跟随语言，中文用人民币，英文用美元。悬停提示和点击圆环后的明细均按所选币种分别显示充值余额合计和正数赠送余额合计。
 
 In **Settings → DSH Chord → Sidebar**, choose the API balance currency. The default follows the interface language, using CNY for Chinese and USD for English. The tooltip and details panel both show separate paid and positive bonus totals in the selected currency.
 
@@ -73,7 +81,7 @@ Both currencies use the same numeric thresholds, applied to the paid balance in 
 
 When conversion is needed, the client requests the USD/CNY reference rate from [Frankfurter](https://frankfurter.dev/). Conversion happens locally without sending balances or account details. Rates are cached for 24 hours. If a refresh fails, a notice indicates that the last known rate is in use. Without a cached rate, both views show a conversion unavailable message.
 
-在「设置 → DSH Chord」打开「侧栏显示余额与额度」。`deepseek-account` 使用 DSH 登录账号，无需额外配置。下表仅适用于 `zai-coding-cn`，请确保额度凭据与模型使用的账号一致。外环为 5 小时剩余额度，内环为每周剩余额度。悬停优先显示每周剩余比例或账户余额，点击查看全部明细。同类窗口重复或用量未知时只显示明细，未知值标为 `--`。
+在「设置 → 协奏曲」打开「侧栏显示余额与额度」。`deepseek-account` 使用 DSH 登录账号，无需额外配置。下表仅适用于 `zai-coding-cn`，请确保额度凭据与模型使用的账号一致。外环为 5 小时剩余额度，内环为每周剩余额度。悬停优先显示每周剩余比例或账户余额，点击查看全部明细。同类窗口重复或用量未知时只显示明细，未知值标为 `--`。
 
 Enable **Balance and quota in the sidebar** in **Settings → DSH Chord**. The `deepseek-account` route uses your DSH sign-in. The settings below apply only to `zai-coding-cn`. Use a quota credential for the same account as the model. The outer ring shows the remaining five-hour quota and the inner ring the remaining weekly quota. Hover for the weekly percentage left or account balance. Click for all details. Duplicate or unknown windows still appear in the list without a ring. Unknown values show `--`.
 

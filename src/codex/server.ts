@@ -1,23 +1,35 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { lineReader, parseFrame, record, type Frame } from '../acp-wire.js';
+import { decideApproval, type Approval } from './approval.js';
 import { AsyncEventQueue } from '../turn-queue.js';
 import manifest from '../../package.json' with { type: 'json' };
 
 type Dict = Record<string, unknown>;
 type Notice = Extract<Frame, { method: string }>;
 
+export interface ToolRequest {
+  params: Dict;
+  reply: (text: string, success: boolean) => void;
+}
+
 export class CodexServer {
   readonly #child: ChildProcessWithoutNullStreams;
   readonly #queue = new AsyncEventQueue<Notice | Error>();
-  readonly #signal: AbortSignal;
+  #signal: AbortSignal;
+  readonly #shutdown = new AbortController();
+  readonly #cwd: string;
+  readonly #patches = new Map<string, unknown>();
+  #ask?: Approval;
   #closed = false;
   #sequence = 0;
+  #starting = false;
   #active?: { threadId: string; turnId: string };
   #pending?: { id: number; resolve: (result: Dict) => void; reject: (error: Error) => void };
 
   constructor(binary: string, cwd: string, signal: AbortSignal) {
     signal.throwIfAborted();
     this.#signal = signal;
+    this.#cwd = cwd;
     const env = { ...process.env };
     for (const key of Object.keys(env)) {
       if (/(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/.test(key) && key !== 'OPENAI_API_KEY') delete env[key];
@@ -35,11 +47,22 @@ export class CodexServer {
     signal.addEventListener('abort', this.#cancel, { once: true });
   }
 
+  bind(signal: AbortSignal, ask?: Approval) {
+    this.#signal.removeEventListener('abort', this.#cancel);
+    signal.throwIfAborted();
+    this.#signal = signal;
+    this.#ask = ask;
+    signal.addEventListener('abort', this.#cancel, { once: true });
+  }
+
+  get closed() { return this.#shutdown.signal; }
+
   #cancel = () => this.close(this.#signal.reason instanceof Error ? this.#signal.reason : new Error('Codex cancelled'));
 
   close(error = new Error('Codex connection closed')) {
     if (this.#closed) return;
     this.#closed = true;
+    this.#shutdown.abort(error);
     this.#signal.removeEventListener('abort', this.#cancel);
     this.#pending?.reject(error);
     this.#pending = undefined;
@@ -62,12 +85,12 @@ export class CodexServer {
   #receive(frame: Frame) {
     if (this.#closed) return;
     if ('method' in frame) {
-      if (frame.id === undefined) {
-        if (['item/agentMessage/delta', 'item/completed', 'turn/completed'].includes(frame.method)) this.#queue.push(frame);
-      } else if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(frame.method)) {
-        this.#send({ id: frame.id, result: { decision: 'decline' } });
-      } else {
-        this.#send({ id: frame.id, error: { code: -32601, message: 'Unsupported interactive request' } });
+      if (frame.id !== undefined && !this.#active && !this.#starting) {
+        this.#send({ id: frame.id, error: { code: -32601, message: 'No active Codex turn' } });
+        return;
+      }
+      if (frame.id !== undefined || ['item/started', 'item/agentMessage/delta', 'item/completed', 'turn/completed'].includes(frame.method)) {
+        this.#queue.push(frame);
       }
       return;
     }
@@ -90,22 +113,45 @@ export class CodexServer {
   }
 
   async initialize() {
-    await this.request('initialize', { clientInfo: { name: manifest.name, title: 'DSH Chord', version: manifest.version } });
+    await this.request('initialize', { capabilities: { experimentalApi: true }, clientInfo: { name: manifest.name, title: 'DSH Chord', version: manifest.version } });
     this.#send({ method: 'initialized' });
   }
 
-  async *turn(threadId: string, text: string, model: string, effort?: string) {
+  async *turn(threadId: string, text: string, model: string, effort?: string): AsyncGenerator<string | ToolRequest, string> {
+    this.#starting = true;
     const { turn } = await this.request('turn/start', {
       threadId, model, effort, input: [{ type: 'text', text, text_elements: [] }],
     });
     if (!record(turn) || typeof turn.id !== 'string' || !turn.id) throw new Error('Missing Codex turn id');
+    this.#starting = false;
     this.#active = { threadId, turnId: turn.id };
     const seen = new Set<string>();
     for (;;) {
       this.#signal.throwIfAborted();
       const event = (await this.#queue.next()).value;
       if (event instanceof Error) throw event;
-      const { method, params }: Notice = event;
+      const { method, params, id }: Notice = event;
+      if (id !== undefined) {
+        const matches = params.threadId === threadId && params.turnId === turn.id;
+        if (method === 'item/tool/call') {
+          const reply = (text: string, success: boolean) => {
+            if (!this.#closed) this.#send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } });
+          };
+          if (matches) yield { params, reply };
+          else reply('Unknown Codex turn', false);
+        } else if (method === 'item/permissions/requestApproval') {
+          this.#send({ id, result: { permissions: {}, scope: 'turn' } });
+        } else if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+          const patch = typeof params.itemId === 'string' ? this.#patches.get(params.itemId) : undefined;
+          const result = matches && typeof params.itemId === 'string'
+            ? await decideApproval(method, params, patch, this.#cwd, this.#ask, this.closed)
+            : { decision: 'decline' };
+          if (!this.#closed) this.#send({ id, result });
+        } else {
+          this.#send({ id, error: { code: -32601, message: 'Unsupported interactive request' } });
+        }
+        continue;
+      }
       if (params.threadId !== threadId) continue;
       if (method === 'turn/completed') {
         const result = params.turn;
@@ -119,6 +165,10 @@ export class CodexServer {
       }
       if (params.turnId !== turn.id) continue;
       const item = params.item;
+      if (record(item) && item.type === 'fileChange' && typeof item.id === 'string') {
+        if (method === 'item/started') this.#patches.set(item.id, item.changes);
+        if (method === 'item/completed') this.#patches.delete(item.id);
+      }
       if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string' && typeof params.delta === 'string' && params.delta) {
         if (!seen.has(params.itemId) && seen.size) yield '\n\n';
         seen.add(params.itemId);

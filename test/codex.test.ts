@@ -1,10 +1,11 @@
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
+import { hostApproval, decideApproval, type Approval } from '../dist/codex/approval.js';
+import { symlink, chmod, copyFile, mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import { Context } from '@deepseek-ai/cordis';
-import { createAssistantMessage, LlmRuntime, type GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { createToolResultMessage, createAssistantMessage, LlmRuntime, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { CodexAdapter, registerCodex } from '../dist/codex/provider.js';
 import { resolveBridgeConfig, Semaphore } from '../dist/core.js';
 
@@ -25,7 +26,7 @@ async function setup(t: TestContext) {
   const config = resolveBridgeConfig({ cacheDir: dir, workingDirectory: dir, codexPath: binary, requestTimeoutMs: 8000 });
   const settings = () => config;
   const limiter = new Semaphore(1);
-  const open = () => new CodexAdapter(binary, settings, limiter, async () => dir);
+  const open = (ask?: Approval) => new CodexAdapter(binary, settings, limiter, async () => dir, () => ask);
   const run = async (messages: GenerateOptions['messages'], overrides: Partial<GenerateOptions> = {}) => {
     const adapter = open();
     try {
@@ -130,4 +131,94 @@ test('restarting with image history reuses the thread without repeating vision, 
   await round([image('b'), assistant, user('next'), assistant, user('changed')]);
   assert.equal(descriptions, 2);
   assert.equal((await calls()).filter(item => item.method === 'thread/start').length, 2);
+});
+
+test('Codex parks one native turn until DSH returns the matching result', async t => {
+  const { open, limiter, calls } = await setup(t);
+  const adapter = open();
+  t.after(() => adapter.dispose());
+  const options = { provider, model, sessionId, tools: [
+    { name: 'lookup', description: 'Lookup', parameters: { type: 'object' as const } },
+    { name: 'hidden', description: 'Hidden', parameters: { type: 'object' as const }, deferLoading: true as const },
+  ] };
+  const events = await Array.fromAsync(adapter.stream({ ...options, messages: [user('bridge')] }));
+  const end = events.find(e => e.type === 'block-end');
+  assert.ok(end?.block.type === 'tool-call');
+  const block = end.block;
+  assert.equal(block.name, 'lookup');
+  assert.equal(limiter.stats.inUse, 0);
+  const messages = [user('bridge'), createAssistantMessage({ content: [block], source: { provider, model } }),
+    createToolResultMessage({ callId: block.id, isError: false, content: [{ type: 'text', text: 'value' }] })];
+  const reply = await Array.fromAsync(adapter.stream({ ...options, messages }));
+  assert.deepEqual(reply.find(e => e.type === 'text-delta')?.text, 'value');
+  await assert.rejects(Array.fromAsync(adapter.stream({ ...options, messages })), /expired/);
+  const rpc = await calls();
+  assert.deepEqual(rpc.map(row => row.method), ['thread/start', 'turn/start']);
+  assert.deepEqual(rpc[0].params.dynamicTools.map((tool: {name: string}) => tool.name), ['dsh_lookup']);
+});
+
+test('native patches require explicit approval and abort stops a pending prompt', async t => {
+  const { open, dir, limiter } = await setup(t);
+  const target = join(dir, 'approved.txt');
+  const run = async (ask?: Approval, signal?: AbortSignal) => {
+    const adapter = open(ask);
+    try {
+      const events = await Array.fromAsync(adapter.stream({ provider, model, sessionId, messages: [user('patch')], signal }));
+      return events.find(e => e.type === 'text-delta')?.text;
+    } finally { adapter.dispose(); }
+  };
+  assert.equal(await run(), 'decline');
+  assert.equal(await run(async () => false), 'decline');
+  const controller = new AbortController();
+  await assert.rejects(run(async () => { controller.abort(); return true; }, controller.signal), /abort/i);
+  assert.equal(limiter.stats.inUse, 0);
+  await assert.rejects(readFile(target), { code: 'ENOENT' });
+  assert.equal(await run(async (name, reason) => name === 'codex_apply_patch' && reason.endsWith('add approved.txt\nOK')), 'accept');
+  assert.equal(await readFile(target, 'utf8'), 'OK');
+});
+
+test('native approval rejects unsafe edits and persistent grants and shows the exact command', async t => {
+  const { dir } = await setup(t);
+  const signal = new AbortController().signal;
+  await symlink(dir, join(dir, 'link'), 'junction');
+  let prompts = 0;
+  const ask: Approval = async (name, reason) => {
+    prompts++;
+    return name === 'codex_command' && reason.includes('echo ok') && reason.includes(dir);
+  };
+  for (const path of ['../outside', 'link/file', '.git/config']) {
+    const changes = [{ kind: { type: 'add' }, path, diff: 'test' }];
+    assert.equal((await decideApproval('item/fileChange/requestApproval', {}, changes, dir, ask, signal)).decision, 'decline');
+  }
+  const command = { cwd: dir, command: 'echo ok' };
+  const method = 'item/commandExecution/requestApproval';
+  assert.equal((await decideApproval(method, { ...command, grantRoot: dir }, null, dir, ask, signal)).decision, 'decline');
+  assert.equal(prompts, 0);
+  assert.equal((await decideApproval(method, command, null, dir, ask, signal)).decision, 'accept');
+  assert.equal(prompts, 1);
+});
+
+test('Codex rejects sandbox downgrades before sending the prompt', async t => {
+  const { run, calls } = await setup(t);
+  await assert.rejects(run([user('question')], { model: 'unsafe' }), /sandbox/);
+  assert.deepEqual((await calls()).map(c => c.method), ['thread/start']);
+});
+
+test('DSH approval grants only allowed-once for the current agent in a main turn', async () => {
+  const ctx = new Context();
+  const agent = { id: sessionId };
+  const options = { provider, model, sessionId, messages: [user('patch')] };
+  assert.equal(hostApproval(ctx, options), undefined);
+  let outcome = 'rejected';
+  ctx.provide('agents', { get: (id: string) => id === sessionId ? agent : undefined });
+  ctx.provide('approval', { request: async (req: {agent: unknown}) => {
+    assert.equal(req.agent, agent);
+    return outcome;
+  } });
+  assert.equal(hostApproval(ctx, { ...options, purpose: 'ephemeral' }), undefined);
+  const ask = hostApproval(ctx, options);
+  assert.ok(ask);
+  for (outcome of ['rejected', 'cancelled', 'unavailable', 'allowed-once']) {
+    assert.equal(await ask('codex_apply_patch', 'patch', new AbortController().signal), outcome === 'allowed-once');
+  }
 });
