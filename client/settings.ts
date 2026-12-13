@@ -427,12 +427,10 @@ function factory(require: RequireModule) {
     return h(
       'svg',
       {
-        width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true,
-        fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round',
+        width: size, height: size, viewBox: '-40 -9 180 180', 'aria-hidden': true,
+        fill: 'none', stroke: 'currentColor',
       },
-      h('path', { d: 'M6.4 15.3V6C12 5 16 7.2 21.4 3V12.3M13.9 18.8V5.9' }),
-      ...[[4.35, 16], [11.85, 19.5], [19.35, 13]].map(([cx, cy]) =>
-        h('ellipse', { key: cx, cx, cy, rx: 2.2, ry: 1.65, transform: `rotate(-24 ${cx} ${cy})` })),
+      h('path', { transform: 'translate(-8 0) scale(1.16 1)', d: 'M36 104C18 94 33 72 58 71C82 70 100 80 100 97C100 114 80 125 53 125C23 125 0 112 0 91C0 70 25 56 46 44C65 33 76 23 70 15C62 4 34 16 40 39L68 134C73 151 59 162 40 162C23 162 12 155 12 145C12 131 34 130 34 143C34 148 31 151 27 152C42 160 65 152 60 136L32 41C25 19 42 0 62 0C78 0 87 14 82 29C75 50 45 58 25 75C1 95 25 117 53 117C75 117 90 107 85 94C79 77 31 80 36 104Z', fill: 'currentColor', stroke: 'none' }),
     );
   }
 
