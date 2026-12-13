@@ -1,13 +1,13 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { symbols, type Context } from '@deepseek-ai/cordis';
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
+import { ToolCallId, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { record } from '../acp-wire.js';
 import { waitWithSignal } from '../concurrency.js';
 
 type Dict = Record<string, unknown>;
 type ApprovalText = { en: string; zh: string };
-export type Approval = (toolName: string, reason: string, signal: AbortSignal, displayReason?: ApprovalText) => Promise<boolean>;
+export type Approval = (toolName: string, reason: string, signal: AbortSignal, displayReason?: ApprovalText, itemId?: string) => Promise<boolean>;
 
 function identity(value: object | undefined): unknown {
   return value && (Reflect.get(value, symbols.original) ?? value);
@@ -20,9 +20,13 @@ export function hostApproval(ctx: Context, options: GenerateOptions): Approval |
   if (!agent || !approval) return;
   const isCurrent = () => identity(ctx.get('agents')?.get(agent.id)) === identity(agent) &&
     identity(ctx.get('approval')) === identity(approval);
-  return async (toolName, reason, signal, displayReason) => {
+  return async (toolName, reason, signal, displayReason, itemId) => {
     if (!isCurrent() || signal.aborted) return false;
-    const request = { agent, toolName, reason, signal, displayReason };
+    const request = {
+      agent, toolName, reason, signal,
+      ...(displayReason ? { displayReason } : {}),
+      ...(itemId ? { callId: ToolCallId('codex-native-' + itemId) } : {}),
+    };
     const decision = await approval.request(request);
     return decision === 'allowed-once' && !signal.aborted && isCurrent();
   };
@@ -118,7 +122,7 @@ export async function decideApproval(
       display = describeCommand(params);
     } else return denied;
     if (Math.max(display.en.length, display.zh.length) > 32000 || signal.aborted) return denied;
-    const approved = await waitWithSignal(ask(tool, display.en, signal, display), signal);
+    const approved = await waitWithSignal(ask(tool, display.en, signal, display, typeof params.itemId === 'string' ? params.itemId : undefined), signal);
     if (!approved || signal.aborted) return denied;
     if (tool === 'codex_apply_patch' && (await describeChanges(cwd, changes)).en !== display.en) return denied;
     return signal.aborted ? denied : { decision: 'accept' };

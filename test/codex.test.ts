@@ -228,7 +228,7 @@ test('DSH receives localized file summaries before the complete changes and refu
   const ctx = new Context();
   const agent = { id: sessionId };
   ctx.provide('agents', { get: () => agent });
-  const prompts: { reason: string; displayReason: { en: string; zh: string } }[] = [];
+  const prompts: { callId: string; reason: string; displayReason: { en: string; zh: string } }[] = [];
   ctx.provide('approval', { request: async (req: typeof prompts[number]) => {
     prompts.push(req);
     return 'allowed-once';
@@ -241,8 +241,9 @@ test('DSH receives localized file summaries before the complete changes and refu
     { path: 'b.txt', kind: { type: 'update', move_path: 'c.txt' }, diff: '-old\n+new' },
     { path: 'd.txt', kind: { type: 'delete' }, diff: 'deleted' },
   ];
-  assert.equal((await decideApproval(method, {}, changes, dir, ask, signal)).decision, 'accept');
+  assert.equal((await decideApproval(method, { itemId: 'exec-012' }, changes, dir, ask, signal)).decision, 'accept');
   const prompt = prompts[0]!;
+  assert.equal(prompt.callId, 'codex-native-exec-012');
   assert.equal(prompt.reason, prompt.displayReason.en);
   assert.match(prompt.displayReason.zh, /3 个文件.*新建  a.txt.*移动  b.txt → c.txt.*删除  d.txt.*工作目录.*变更内容/s);
   for (const text of Object.values(prompt.displayReason)) {
