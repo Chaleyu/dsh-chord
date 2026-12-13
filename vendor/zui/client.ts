@@ -83,7 +83,7 @@ const DICTS = {
     'quota.title': 'GLM 额度',
     'quota.deepseek': 'DeepSeek 余额',
     'quota.balance': '账户余额',
-    'quota.fxUnavailable': '暂时无法换算，点击查看原币余额',
+    'quota.fxUnavailable': '暂时无法换算，请稍后刷新',
     'quota.fxCached': '使用上次换算数据',
     'quota.bonus': '赠送余额',
     'quota.unavailable': '暂时无法读取账户余额',
@@ -197,7 +197,7 @@ const DICTS = {
     'quota.title': 'GLM quota',
     'quota.deepseek': 'DeepSeek balance',
     'quota.balance': 'Account balance',
-    'quota.fxUnavailable': 'Conversion unavailable. Click for original balances.',
+    'quota.fxUnavailable': 'Conversion unavailable. Try refreshing later.',
     'quota.fxCached': 'Using cached conversion data',
     'quota.bonus': 'Bonus balance',
     'quota.unavailable': 'Account balance unavailable',
@@ -802,9 +802,9 @@ export default {
       ];
       const summary = await summarizeWallets(value, bonus, currency);
       return {
-        kind: 'ok', wallets: rows(value, bonus), fetchedAt: Date.now(),
+        kind: 'ok', fetchedAt: Date.now(),
         balance: balanceAmount(summary?.paid?.balance), cachedRate: summary?.cached,
-        balanceHint: summary ? rows(summary.paid ? [summary.paid] : [], summary.bonus ? [summary.bonus] : []) : null,
+        wallets: summary ? rows(summary.paid ? [summary.paid] : [], summary.bonus ? [summary.bonus] : []) : null,
       };
     }
 
@@ -1078,7 +1078,10 @@ export default {
             h('span', { className: 'dsc-quota-value' }, amount),
           ),
         ),
-        snap && !rows.length && !snap.wallets?.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
+        snap?.cachedRate ? h('div', { className: 'dsc-quota-status' }, t('quota.fxCached')) : null,
+        snap && !rows.length && !snap.wallets?.length
+          ? h('div', { className: 'dsc-quota-status' }, t(snap.wallets === null ? 'quota.fxUnavailable' : 'quota.empty'))
+          : null,
         rows.map((usage, index) =>
           quotaRow({
             id: usage.kind + '-' + index,
@@ -1348,9 +1351,9 @@ export default {
     function quotaHint(quota: QuotaView, t: Translate, label: string) {
       const snap = quota.snap;
       if (quota.error || snap?.stale) return label + ' · ' + t('quota.stale');
-      if (snap?.balanceHint === null) return t('quota.fxUnavailable');
-      if (snap?.balanceHint?.length) {
-        const lines = snap.balanceHint.map(wallet => t(wallet.label) + ' · ' + wallet.amount);
+      if (snap?.wallets === null) return t('quota.fxUnavailable');
+      if (snap?.wallets?.length) {
+        const lines = snap.wallets.map(wallet => t(wallet.label) + ' · ' + wallet.amount);
         if (snap.cachedRate) lines.push(t('quota.fxCached'));
         return lines.join(' / ');
       }

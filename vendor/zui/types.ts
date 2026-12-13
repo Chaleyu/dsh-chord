@@ -34,9 +34,8 @@ export type Snapshot = {
   kind: 'ok';
   fetchedAt: number;
   balance?: number;
-  balanceHint?: { label: string; amount: string }[] | null;
   cachedRate?: boolean;
-  wallets?: { label: string; amount: string }[];
+  wallets?: { label: string; amount: string }[] | null;
   windows?: Usage[];
   level?: string | null;
   stale?: boolean;

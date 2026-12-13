@@ -109,7 +109,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   const first = card();
   assert.equal(first.deepseek, true);
   const snap = await first.load();
-  assert.deepEqual(snap.wallets.map((row: { amount: string }) => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
+  assert.deepEqual(snap.wallets.map((row: { amount: string }) => row.amount), ['¥1,234.63', '<¥0.01']);
   const { QuotaPanel, QuotaButton, makeT } = bundle.window.inspectZui;
   const tooltip = QuotaButton({ ...first, quota: { snap }, t: makeT(null, 'zh') }).children[0].props;
   assert.equal(tooltip.label, '账户余额 · ¥1,234.63 / 赠送余额 · <¥0.01');
@@ -163,6 +163,9 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.equal(converted.balance, 51.25);
   const dollarHint = QuotaButton({ ...first, quota: { snap: converted }, t: makeT(null, 'zh') }).children[0].props.label;
   assert.equal(dollarHint, '账户余额 · $51.25 / 赠送余额 · $10.00');
+  const details = JSON.stringify(QuotaPanel({ ...first, quota: { snap: converted }, t: makeT(null, 'zh'), lang: 'zh' }));
+  assert.ok(details.includes('$51.25') && details.includes('$10.00'));
+  assert.doesNotMatch(details, /¥/);
   assert.equal(tone(converted), 'warn');
   assert.equal(fields()[1].text, '50');
   assert.match(fields()[1].label, /USD/);
@@ -237,7 +240,11 @@ test('balance conversion follows language and safely handles unavailable rates',
     const hint = QuotaButton({ deepseek: true, lang: 'en', t: makeT(null, 'en'), quota: { snap } }).children[0].props.label;
     assert.match(hint, cached ? /Account balance · \$20.00.*cached/ : /Conversion unavailable/);
     assert.doesNotMatch(hint, /¥|0\.14|Frankfurter/);
-    assert.equal(snap.wallets[0].amount, '¥140.00');
+    const panel = JSON.stringify(bundle.window.inspectZui.QuotaPanel({
+      deepseek: true, lang: 'en', t: makeT(null, 'en'), quota: { snap },
+    }));
+    assert.match(panel, cached ? /\$20\.00.*cached/ : /Conversion unavailable/);
+    assert.doesNotMatch(panel, /¥|Frankfurter/);
   }
 });
 
