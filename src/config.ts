@@ -19,6 +19,7 @@ export const Config = z.object({
     .default(DEFAULT_PROVIDER_ID)
     .description('Provider route ID registered in DeepSeek Harness (e.g. agy-acp).'),
   codexEnabled: z.boolean().default(true).description('Register the native Codex App Server when available.'),
+  codexPersistThreads: z.boolean().default(false).description('Save Codex threads in local Codex history. / 将对话保存到 Codex 本地历史。'),
   codexPath: z.string().default('').description('Optional path to the codex executable.'),
   providerName: z
     .string()
@@ -102,7 +103,7 @@ export const Config = z.object({
     .boolean()
     .default(true)
     .volatile()
-    .description('Restore Antigravity ACP sessions and persist native Codex threads across restarts.'),
+    .description('Resume Antigravity sessions and reuse Codex threads. / 恢复 Antigravity 会话并复用 Codex 线程。'),
   proxy: z
     .string()
     .default('')
@@ -245,6 +246,7 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
     providerId,
     providerName,
     codexEnabled: plain.codexEnabled !== false,
+    codexPersistThreads: plain.codexPersistThreads === true,
     codexPath: text(plain.codexPath),
     agyPath,
     workingDirectory,

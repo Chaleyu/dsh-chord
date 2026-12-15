@@ -64,9 +64,9 @@ dsh plugin --profile desktop add dsh-chord
 | Antigravity | `agy acp --stdio` | `agy-acp` |
 | Codex | `codex app-server` | `codex-native` |
 
-**Codex 主模型**　安装 Codex CLI 并执行 `codex login`，重新启用插件，在主模型选择器中选择 Codex 和推理档位。使用本机 Codex 配置，支持文本流式回复。每轮启动独立的 App Server 进程，按 DSH 会话和目录恢复原生线程。可调用当前会话的 DSH 工具，原生写入与命令跟随 DSH 会话权限，需要审批时显示可展开的胶囊。原生 Codex 会在本机保存对话，详见[配置说明](docs/configuration.md)。
+**Codex 主模型**　安装 Codex CLI 并执行 `codex login`，重新启用插件，在主模型选择器中选择 Codex 和推理档位。默认在内存中复用同一 DSH 会话的 Codex 线程，新的对话不进入 Codex 桌面历史。重启后从 DSH 对话历史续聊。原生写入与命令跟随 DSH 会话权限，需要审批时显示可展开的胶囊。若希望在 Codex 中保留记录，请参阅[配置说明](docs/configuration.md)。
 
-**Codex main model**　Install Codex CLI, run `codex login`, reload Chord and choose Codex in the main model picker. Each text turn starts a fresh App Server process and can resume a saved thread. Codex uses DSH tools and follows [session permissions](docs/configuration.md) for native edits and commands. Expand the approval pill to review a request.
+**Codex main model**　Install Codex CLI, run `codex login`, reload Chord and choose Codex in the main model picker. By default, Chord reuses an in-memory thread for each DSH session and keeps new conversations out of Codex desktop history. After a restart, Chord continues from DSH history. Codex uses DSH tools and follows [session permissions](docs/configuration.md) for native edits and commands. Expand the approval pill to review a request.
 
 **迁移**　ACP 仅保留 Antigravity。原 `codex-acp`、`claude-acp`、`gemini-acp`、`opencode-acp` 会话需手动重新选模型。移除旧配置 `additionalAcpAgents` 和 `acpSubagentProvider`。DSH 官方子智能体可独立启用。
 

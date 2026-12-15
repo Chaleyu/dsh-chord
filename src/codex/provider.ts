@@ -8,9 +8,9 @@ import { Semaphore, waitWithSignal } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
 import { CODEX, discoverModels } from './catalog.js';
 import type { ImageRelay } from '../tools/image-understanding.js';
-import { Handoffs } from './tools.js';
+import { Handoffs, ParkedServers } from './tools.js';
 import { hostApproval, hostPermission, type Approval, type Permission } from './approval.js';
-import { runCodex } from './session.js';
+import { runCodex, type IdleThread } from './session.js';
 
 function binaryPath(configured = process.env.CODEX_PATH) {
   if (configured) return isExecutableFile(configured) ? resolve(configured) : undefined;
@@ -30,6 +30,7 @@ type Directory = (options: GenerateOptions, signal: AbortSignal) => Promise<stri
 export class CodexAdapter extends LlmAdapter {
   readonly #active = new Map<string, AbortController>();
   readonly #handoffs = new Handoffs();
+  readonly #idle = new ParkedServers<IdleThread>();
   readonly #lifetime = new AbortController();
   readonly #sessions = new Map<string, Semaphore>();
   #models: LlmResolvedModelInfo[] = [];
@@ -101,8 +102,8 @@ export class CodexAdapter extends LlmAdapter {
           return converted;
         });
         yield* runCodex(options, {
-          binary: this.binary, mode, cwd, stateDir, signal, resume: config.resumeSessions, convert,
-          handoffs: this.#handoffs, timeoutMs: config.requestTimeoutMs, maxBytes: config.maxToolOutputBytes,
+          binary: this.binary, mode, cwd, stateDir, signal, config, convert, idle: this.#idle,
+          handoffs: this.#handoffs,
           approval: workspace && options.sessionId && options.purpose === undefined ? this.approver?.(options) : undefined,
         });
       } finally { release?.(); }
@@ -116,9 +117,10 @@ export class CodexAdapter extends LlmAdapter {
   interrupt(id: string) {
     this.#active.get(id)?.abort(new Error('DSH permissions or working directory changed'));
     this.#handoffs.interrupt(id);
+    this.#idle.interrupt(id);
   }
 
-  dispose() { this.#lifetime.abort(); this.#handoffs.dispose(); }
+  dispose() { this.#lifetime.abort(); this.#handoffs.dispose(); this.#idle.dispose(); }
 }
 
 export function registerCodex(ctx: Context, settings: Settings, limiter: Semaphore) {
@@ -128,6 +130,7 @@ export function registerCodex(ctx: Context, settings: Settings, limiter: Semapho
     const agent = options.sessionId && ctx.get('agents')?.get(options.sessionId);
     if (agent) return ctx.get('workingDirectory')?.ensure(agent, signal);
   }, options => hostApproval(ctx, options), options => hostPermission(ctx, options));
+  ctx.on('agent/disposed', ({ agent }) => adapter.interrupt(agent.id));
   ctx.on('session/event', (session, event) => {
     if (['permission/preset', 'approval/policy', 'sandbox/mode', 'working-directory/change'].includes(event.type)) {
       adapter.interrupt(session.id);

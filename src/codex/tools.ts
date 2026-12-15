@@ -40,13 +40,13 @@ interface Handoff {
   prefix: string;
 }
 
-export class Handoffs {
-  readonly #live = new Map<string, Handoff & { cleanup: () => void }>();
+export class ParkedServers<T extends { server: CodexServer }> {
+  readonly #live = new Map<string, T & { cleanup: () => void }>();
 
-  park(key: string, pending: Handoff, timeoutMs: number) {
+  park(key: string, pending: T, timeoutMs: number, limit = Infinity) {
     this.#live.get(key)?.server.close();
-    const timer = setTimeout(() => pending.server.close(new Error('Codex tool result timed out')), timeoutMs || 1_800_000);
-    timer.unref();
+    while (this.#live.size >= limit) this.#live.values().next().value!.server.close();
+    const timer = timeoutMs ? setTimeout(() => pending.server.close(), timeoutMs).unref() : undefined;
     const cleanup = () => {
       clearTimeout(timer);
       pending.server.closed.removeEventListener('abort', cleanup);
@@ -57,9 +57,24 @@ export class Handoffs {
     if (pending.server.closed.aborted) cleanup();
   }
 
+  pop(key: string) {
+    const entry = this.#live.get(key);
+    entry?.cleanup();
+    return entry;
+  }
+
+  interrupt(key: string) { this.#live.get(key)?.server.close(); }
+
+  dispose() {
+    for (const entry of this.#live.values()) entry.server.close();
+    this.#live.clear();
+  }
+}
+
+export class Handoffs extends ParkedServers<Handoff> {
   take(options: GenerateOptions, cwd: string, fingerprint: string, prefix: (count: number) => string, maxBytes: number) {
     if (!options.sessionId || options.purpose !== undefined) return;
-    const pending = this.#live.get(options.sessionId);
+    const pending = this.pop(options.sessionId);
     const messages = options.messages.filter(m => m.role !== 'system');
     const last = messages.findLast(m => m.role === 'assistant');
     const call = last?.content.find(b => b.type === 'tool-call' && b.id.startsWith('codex-'));
@@ -76,15 +91,7 @@ export class Handoffs {
       server.close();
       throw new Error('Codex tool result does not match the pending turn');
     }
-    pending.cleanup();
     pending.request.reply(truncateToolOutputUtf8(blocksToPlainText(result.content), maxBytes), !result.isError);
     return pending;
-  }
-
-  interrupt(key: string) { this.#live.get(key)?.server.close(); }
-
-  dispose() {
-    for (const entry of this.#live.values()) entry.server.close();
-    this.#live.clear();
   }
 }

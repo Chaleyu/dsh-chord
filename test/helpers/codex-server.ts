@@ -41,7 +41,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     };
     if (method === 'thread/start') {
       threadId = randomUUID();
-      reply({ ...policy, thread: { id: threadId, ephemeral: params.ephemeral } });
+      reply({ ...policy, thread: { id: threadId, ephemeral: params.model === 'unconfirmed' ? undefined : params.ephemeral } });
     } else if (method === 'thread/resume') {
       threadId = params.threadId;
       if (existsSync(threadId + '.archived')) {
@@ -55,10 +55,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       const base = { threadId, turnId: turn.id, itemId: 'a' };
       send({ method: 'item/agentMessage/delta', params: { ...base, threadId: 'unrelated', delta: 'ignore' } });
       reply({ turn });
-      if (params.input[0].text === 'patch') {
+      if (['patch', 'missing-patch'].includes(params.input[0].text)) {
         pending = turn.id;
         const changes = [{ kind: { type: 'add' }, path: 'approved.txt', diff: 'OK' }];
-        send({ method: 'item/started', params: { ...base, item: { id: 'a', type: 'fileChange', changes } } });
+        if (params.input[0].text === 'patch') send({ method: 'item/started', params: { ...base, item: { id: 'a', type: 'fileChange', changes } } });
         send({ id: 'patch', method: 'item/fileChange/requestApproval', params: base });
         continue;
       }

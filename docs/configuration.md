@@ -36,13 +36,18 @@ config:
 | `requestTimeoutMs` | 1800000 | ACP 提示请求默认 30 分钟，包含等待工具的时间。设为 0 恢复由宿主取消。 / ACP prompts default to 30 minutes including tool waits. Set 0 to restore host-only cancellation. |
 | `maxToolOutputBytes` | 0 | 工具输出上限，0 不限。 / Tool output limit in bytes, 0 is unlimited. |
 | `maxContextWindow` | 500000 | 向 DSH 声明的上下文上限。 / Context window cap advertised to DSH. |
-| `resumeSessions` | `true` | 启用 Antigravity 恢复和 Codex 原生线程持久化。 / Resume Antigravity and persist Codex threads. |
+| `resumeSessions` | `true` | 恢复 Antigravity 会话并复用 Codex 线程。 / Resume Antigravity sessions and reuse Codex threads. |
+| `codexPersistThreads` | `false` | 将新对话保存到 Codex 本地历史，需开启 `resumeSessions`。 / Save new threads in Codex local history. Requires `resumeSessions`. |
 
 ## Codex 主模型 / Native Codex
 
-默认路由 `codex-native`。已登录的 Codex CLI 提供模型目录、推理档位和原生线程存储。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程 ID、轮次 ID、历史条数、历史摘要和工具清单摘要。删除映射不会删除 Codex 的本地记录。关闭 `resumeSessions` 后新请求使用临时线程，仍会传入当前 DSH 对话历史。分叉、改写历史、更换目录、归档或删除原生线程时将从 DSH 文本历史创建新线程。原归档保持不变。不会自动迁移旧 ACP 会话 ID。启用图片转述时，历史校验使用原始附件 ID，续聊只转述新增图片。
+默认路由 `codex-native` 使用本机 Codex 登录信息。主会话和各子会话使用独立的内存线程，不会在 Codex 桌面历史中新增对话。DSH 仍保存会话。最多保留 `poolSize` 个空闲线程，按 `idleMinutes` 回收。重启、回收、改写历史或更换模型、目录、权限、系统指令或工具后，会从 DSH 当前历史重建上下文，必要时重新转述图片。
 
-The `codex-native` route reads models and reasoning levels from Codex. Codex owns transcripts. Chord stores only identifiers, a message count and digests of history and tool definitions. Disable `resumeSessions` to use ephemeral threads. Forks, divergent histories and missing or archived threads start fresh with DSH text history. Archived threads stay archived. When image relay is enabled, history matching uses attachment IDs and only new images are transcribed on resume. The native CLI receives the system instructions and conversation text.
+如需恢复原来的跨进程原生线程，设置 `codexPersistThreads: true` 并重新启用插件。Chord 在 `~/.dsh/state/dsh-chord/codex` 保存线程与轮次 ID、历史条数和摘要。缺失或已归档的线程会从 DSH 历史重建。切换配置不会删除或归档已有记录。关闭 `resumeSessions` 会同时停用 Codex 跨轮复用和 Antigravity 恢复。
+
+The `codex-native` route uses your local Codex login. Each DSH session and child gets a separate in-memory thread by default. DSH retains the conversation without adding it to Codex desktop history. Chord keeps up to `poolSize` idle threads for `idleMinutes`. After a restart, eviction, history edit or change to the model, directory, permissions, system instructions or tools, Chord rebuilds the context from current DSH history. It may need to transcribe images again.
+
+To resume native threads across processes, set `codexPersistThreads: true` and re-enable the plugin. Chord stores thread and turn IDs, the message count and digests under `~/.dsh/state/dsh-chord/codex`. Missing or archived threads are rebuilt from DSH history. Changing the setting leaves existing records untouched. Disabling `resumeSessions` disables both Codex thread reuse across turns and Antigravity session recovery.
 
 **会话权限**　主会话的工作目录与 DSH 一致时，每轮启动和恢复线程都读取 DSH 权限。切换权限会中断进行中的 Codex 请求。无法确认权限时退回只读沙箱。
 

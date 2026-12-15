@@ -18,7 +18,6 @@ export class CodexServer {
   #signal: AbortSignal;
   readonly #shutdown = new AbortController();
   readonly #cwd: string;
-  readonly #patches = new Map<string, unknown>();
   #ask?: Approval;
   #closed = false;
   #sequence = 0;
@@ -126,6 +125,7 @@ export class CodexServer {
     this.#starting = false;
     this.#active = { threadId, turnId: turn.id };
     const seen = new Set<string>();
+    const patches = new Map<string, unknown>();
     for (;;) {
       this.#signal.throwIfAborted();
       const event = (await this.#queue.next()).value;
@@ -142,7 +142,7 @@ export class CodexServer {
         } else if (method === 'item/permissions/requestApproval') {
           this.#send({ id, result: { permissions: {}, scope: 'turn' } });
         } else if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
-          const patch = typeof params.itemId === 'string' ? this.#patches.get(params.itemId) : undefined;
+          const patch = typeof params.itemId === 'string' ? patches.get(params.itemId) : undefined;
           const result = matches && typeof params.itemId === 'string'
             ? await decideApproval(method, params, patch, this.#cwd, this.#ask, this.closed)
             : { decision: 'decline' };
@@ -166,8 +166,8 @@ export class CodexServer {
       if (params.turnId !== turn.id) continue;
       const item = params.item;
       if (record(item) && item.type === 'fileChange' && typeof item.id === 'string') {
-        if (method === 'item/started') this.#patches.set(item.id, item.changes);
-        if (method === 'item/completed') this.#patches.delete(item.id);
+        if (method === 'item/started') patches.set(item.id, item.changes);
+        if (method === 'item/completed') patches.delete(item.id);
       }
       if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string' && typeof params.delta === 'string' && params.delta) {
         if (!seen.has(params.itemId) && seen.size) yield '\n\n';

@@ -116,6 +116,7 @@ export interface ResolvedAgyAcpConfig {
 
 export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
   codexEnabled: boolean;
+  codexPersistThreads: boolean;
   codexPath?: string;
   defaultModel?: string;
   defaultEffort: AgyEffortSlug;

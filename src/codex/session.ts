@@ -6,7 +6,8 @@ import { record } from '../acp-wire.js';
 import { blocksToPlainText, cleanSystemPromptText, extractSystemPrompt } from '../session-history.js';
 import type { ImageRelay } from '../tools/image-understanding.js';
 import type { Approval, Permission } from './approval.js';
-import { Handoffs, toolBlock, toolDirectory } from './tools.js';
+import type { ResolvedBridgeConfig } from '../types.js';
+import { type Handoffs, type ParkedServers, toolBlock, toolDirectory } from './tools.js';
 import { CodexServer } from './server.js';
 
 interface Binding {
@@ -33,24 +34,27 @@ async function readBinding(file: string): Promise<Binding | undefined> {
   }
 }
 
+export type IdleThread = Binding & { server: CodexServer };
+
 interface SessionOptions {
   binary: string;
   cwd: string;
   stateDir: string;
-  resume: boolean;
+  config: ResolvedBridgeConfig;
+  idle: ParkedServers<IdleThread>;
   convert?: ImageRelay;
   signal: AbortSignal;
   mode: Permission;
   approval?: Approval;
   handoffs: Handoffs;
-  timeoutMs: number;
-  maxBytes: number;
 }
 
 export async function* runCodex(options: GenerateOptions, session: SessionOptions): AsyncGenerator<StreamChunk> {
   const { binary, cwd, stateDir, signal } = session;
   const { sessionId, messages, model, reasoningEffort } = options;
-  const persistent = Boolean(sessionId && session.resume && options.purpose === undefined);
+  const { resumeSessions, codexPersistThreads, poolSize, idleTtlMs, requestTimeoutMs, maxToolOutputBytes } = session.config;
+  const key = options.purpose === undefined ? sessionId : undefined;
+  const persistent = Boolean(key && resumeSessions && codexPersistThreads);
   const file = join(stateDir, hash([sessionId, cwd, process.env.CODEX_HOME]) + '.json');
   const system = cleanSystemPromptText(extractSystemPrompt(messages, options.system));
   const conversation = messages.filter(m => m.role !== 'system');
@@ -59,22 +63,26 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
     return { role: m.role, text: blocksToPlainText(m.content), ...(images.length ? { images } : {}) };
   });
   const tools = toolDirectory(options);
-  const binding = persistent ? await readBinding(file) : undefined;
-  const candidate = binding && binding.fingerprint === tools.fingerprint && binding.count < history.length &&
-    hash(history.slice(0, binding.count)) === binding.digest ? binding : undefined;
   signal.throwIfAborted();
   const auto = session.mode === 'auto';
   const sandbox = auto ? 'read-only' : session.mode;
   const ask = auto || sandbox === 'danger-full-access' ? undefined : session.approval;
-  const fingerprint = hash([tools.fingerprint, session.mode, Boolean(ask)]);
-  const continuation = session.handoffs.take(options, cwd, fingerprint,
-    count => hash(history.slice(0, count)), session.maxBytes);
-  const server = continuation?.server ?? new CodexServer(binary, cwd, signal);
+  const handoffFingerprint = hash([tools.fingerprint, session.mode, Boolean(ask), persistent, system]);
+  const bindingFingerprint = persistent ? tools.fingerprint : hash([handoffFingerprint, cwd, model, process.env.CODEX_HOME]);
+  const prefix = (count: number) => hash(history.slice(0, count));
+  const continuation = session.handoffs.take(options, cwd, handoffFingerprint, prefix, maxToolOutputBytes);
+  const idle = key && !persistent ? session.idle.pop(key) : undefined;
+  const binding = persistent && !continuation ? await readBinding(file) : idle;
+  const candidate = resumeSessions && binding && binding.fingerprint === bindingFingerprint &&
+    binding.count < history.length && prefix(binding.count) === binding.digest ? binding : undefined;
+  const warm = candidate && idle;
+  if (idle && !warm) idle.server.close();
+  const server = continuation?.server ?? warm?.server ?? new CodexServer(binary, cwd, signal);
   let parked = false;
   try {
     server.bind(signal, ask);
     const start = async () => {
-      await server.initialize();
+      if (!warm) await server.initialize();
       const workspace = sandbox === 'workspace-write';
       const config = {
         model, cwd, sandbox, approvalPolicy: ask ? 'on-request' : 'never', approvalsReviewer: 'user',
@@ -100,8 +108,8 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         }
         return response.thread;
       };
-      let threadId: string | undefined;
-      if (candidate) {
+      let threadId = warm?.threadId;
+      if (candidate && persistent) {
         try {
           const thread = await openThread('thread/resume', { threadId: candidate.threadId, excludeTurns: true });
           if (!record(thread) || thread.id !== candidate.threadId) throw new Error('Unexpected resumed Codex thread');
@@ -129,9 +137,10 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         inputs.map(item => '[' + item.role + ']\n' + item.text).join('\n\n');
       if (!text.trim()) throw new Error('Codex needs a text prompt');
       if (!threadId) {
-        const thread = await openThread('thread/start', { ephemeral: !persistent, dynamicTools: tools.specs.length ? tools.specs : undefined });
+        const ephemeral = !persistent;
+        const thread = await openThread('thread/start', { ephemeral, dynamicTools: tools.specs.length ? tools.specs : undefined });
         if (!record(thread) || typeof thread.id !== 'string' || !thread.id) throw new Error('Missing Codex thread id');
-        if (thread.ephemeral === persistent) throw new Error('Unexpected Codex persistence mode');
+        if (thread.ephemeral !== ephemeral) throw new Error('Unexpected Codex persistence mode');
         threadId = thread.id;
       }
       return { threadId, stream: server.turn(threadId, text, model, reasoningEffort) };
@@ -155,8 +164,8 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         yield { type: 'block-end', index, block };
         signal.throwIfAborted();
         session.handoffs.park(sessionId, {
-          server, stream, threadId, request, block, cwd, model, fingerprint, prefix: hash(history),
-        }, session.timeoutMs);
+          server, stream, threadId, request, block, cwd, model, fingerprint: handoffFingerprint, prefix: hash(history),
+        }, requestTimeoutMs || 1_800_000);
         parked = true;
         yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { response: { threadId, callId: block.id } } };
         return;
@@ -170,13 +179,20 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
     if (!answer) throw new Error('Codex returned no assistant text');
     yield { type: 'block-end', index: 0, block: { type: 'text', text: answer } };
     const turnId = step.value;
-    if (persistent) {
+    if (key && resumeSessions) {
+      signal.throwIfAborted();
       const digest = hash([...history, { role: 'assistant', text: answer }]);
-      const next: Binding = { threadId, turnId, count: history.length + 1, digest, fingerprint: tools.fingerprint };
-      const temp = file + '.' + randomUUID();
-      await mkdir(stateDir, { recursive: true, mode: 0o700 });
-      await writeFile(temp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
-      await rename(temp, file);
+      const next: Binding = { threadId, turnId, count: history.length + 1, digest, fingerprint: bindingFingerprint };
+      if (persistent) {
+        const temp = file + '.' + randomUUID();
+        await mkdir(stateDir, { recursive: true, mode: 0o700 });
+        await writeFile(temp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+        await rename(temp, file);
+      } else if (!server.closed.aborted) {
+        server.bind(new AbortController().signal);
+        session.idle.park(key, { ...next, server }, idleTtlMs, poolSize);
+        parked = true;
+      }
     }
     yield { type: 'finish', reason: { kind: 'stop' }, replayState: { response: { threadId, turnId } } };
   } finally { if (!parked) server.close(); }

@@ -16,26 +16,29 @@ const user = (text: string) => ({ role: 'user' as const, content: [{ type: 'text
 const assistant = createAssistantMessage({ content: [{ type: 'text', text: 'hello' }], source: { provider, model } });
 const history = [user('question'), assistant, user('next')];
 
-async function setup(t: TestContext) {
+async function runTurn(adapter: CodexAdapter, messages: GenerateOptions['messages'], overrides: Partial<GenerateOptions> = {}) {
+  const events = await Array.fromAsync(adapter.stream({ provider, model, sessionId, messages, ...overrides }));
+  assert.deepEqual(events.map(event => event.type), ['block-start', 'text-delta', 'block-end', 'finish']);
+  const end = events.at(-1);
+  assert.ok(end?.type === 'finish');
+  return (end.replayState?.response as { threadId: string }).threadId;
+}
+
+async function setup(t: TestContext, codexPersistThreads?: boolean) {
   await mkdir('.tmp', { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'codex-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const binary = join(dir, 'codex.ts');
   await copyFile(new URL('./helpers/codex-server.ts', import.meta.url), binary);
   await chmod(binary, 0o755);
-  const config = resolveBridgeConfig({ cacheDir: dir, workingDirectory: dir, codexPath: binary, requestTimeoutMs: 8000 });
+  const config = resolveBridgeConfig({ cacheDir: dir, workingDirectory: dir, codexPath: binary, codexPersistThreads, requestTimeoutMs: 8000 });
   const settings = () => config;
   const limiter = new Semaphore(1);
   const open = (ask?: Approval, permission?: () => Promise<Permission>) => new CodexAdapter(binary, settings, limiter, async () => dir, () => ask, permission);
   const run = async (messages: GenerateOptions['messages'], overrides: Partial<GenerateOptions> = {}) => {
     const adapter = open();
-    try {
-      const events = await Array.fromAsync(adapter.stream({ provider, model, sessionId, messages, ...overrides }));
-      assert.deepEqual(events.map(event => event.type), ['block-start', 'text-delta', 'block-end', 'finish']);
-      const end = events.at(-1);
-      assert.ok(end?.type === 'finish');
-      return (end.replayState?.response as { threadId: string }).threadId;
-    } finally { adapter.dispose(); }
+    try { return await runTurn(adapter, messages, overrides); }
+    finally { adapter.dispose(); }
   };
   const calls = async () => (await readFile(join(dir, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   return { dir, settings, limiter, open, run, calls };
@@ -54,8 +57,36 @@ test('native Codex registers in the DSH model menu with paginated models and rea
   assert.equal(resolved.model, model);
 });
 
+test('Codex reuses private threads by default and rebuilds from DSH history after eviction or restart', async t => {
+  const { open, calls, settings, run, dir } = await setup(t);
+  settings().poolSize = 1;
+  const adapter = open();
+  t.after(() => adapter.dispose());
+  const turn = runTurn.bind(null, adapter);
+  const controller = new AbortController();
+  await turn([history[0]!], { signal: controller.signal });
+  controller.abort();
+  await turn([user('side')], { purpose: 'ephemeral' });
+  await turn(history);
+  await turn([user('other')], { sessionId: 'other' as typeof sessionId });
+  await turn([...history, assistant, user('third')]);
+  adapter.interrupt(sessionId);
+  await turn([...history, assistant, user('third'), assistant, user('fourth')]);
+  adapter.dispose();
+  await run(history);
+  const rpc = await calls();
+  const turns = rpc.filter(c => c.method === 'turn/start');
+  assert.equal(turns.length, 7);
+  assert.equal(new Set(turns.map(c => c.params.threadId)).size, 6);
+  assert.equal(turns[0].params.threadId, turns[2].params.threadId);
+  assert.equal(turns[2].params.input[0].text, 'next');
+  for (const i of [4, 5, 6]) assert.match(turns[i].params.input[0].text, /question.*hello.*next/s);
+  assert.ok(rpc.filter(c => c.method === 'thread/start').every(c => c.params.ephemeral === true));
+  await assert.rejects(readFile(join(dir, 'dsh-chord', 'codex')), { code: 'ENOENT' });
+});
+
 test('new Codex processes resume only the matching DSH history and pass the selected model and effort', async t => {
-  const { run, calls } = await setup(t);
+  const { run, calls } = await setup(t, true);
   const thread = await run([user('question')]);
   assert.equal(await run(history, { reasoningEffort: 'high' as GenerateOptions['reasoningEffort'] }), thread);
   const rpc = await calls();
@@ -68,7 +99,7 @@ test('new Codex processes resume only the matching DSH history and pass the sele
 });
 
 test('edited history, forks and ephemeral prompts do not append to a saved Codex thread', async t => {
-  const { run, calls } = await setup(t);
+  const { run, calls } = await setup(t, true);
   const thread = await run([user('question')]);
   assert.notEqual(await run(history, { sessionId: 'other' as typeof sessionId }), thread);
   assert.notEqual(await run(history, { purpose: 'ephemeral' }), thread);
@@ -80,7 +111,7 @@ test('edited history, forks and ephemeral prompts do not append to a saved Codex
 });
 
 test('Codex interrupted or failed turns release slots and do not advance saved history', async t => {
-  const { run, open, limiter, calls } = await setup(t);
+  const { run, open, limiter, calls } = await setup(t, true);
   const controller = new AbortController();
   const adapter = open();
   const stream = adapter.stream({ provider, model, sessionId, messages: [user('wait')], signal: controller.signal });
@@ -98,7 +129,7 @@ test('Codex interrupted or failed turns release slots and do not advance saved h
 
 for (const status of ['missing', 'archived']) {
   test('DSH history restores a new binding when the native thread is ' + status, async t => {
-    const { dir, run, calls } = await setup(t);
+    const { dir, run, calls } = await setup(t, true);
     const thread = await run([user('question')]);
     const file = join(dir, thread);
     const original = await readFile(file);
@@ -113,7 +144,7 @@ for (const status of ['missing', 'archived']) {
 }
 
 test('restarting with image history reuses the thread without repeating vision, but a different attachment forks', async t => {
-  const { open, limiter, calls } = await setup(t);
+  const { open, limiter, calls } = await setup(t, true);
   let descriptions = 0;
   const image = (id: string) => ({
     role: 'user' as const, content: [{ type: 'image' as const, attachment: {
@@ -174,7 +205,13 @@ test('native patches require explicit approval and abort stops a pending prompt'
     } finally { adapter.dispose(); }
   };
   assert.equal(await run(), 'decline');
-  assert.equal(await run(async () => false), 'decline');
+  let prompts = 0;
+  const adapter = open(async () => ++prompts > 1);
+  t.after(() => adapter.dispose());
+  const declined = createAssistantMessage({ content: [{ type: 'text', text: 'decline' }], source: { provider, model } });
+  const thread = await runTurn(adapter, [user('patch')]);
+  assert.equal(await runTurn(adapter, [user('patch'), declined, user('missing-patch')]), thread);
+  assert.equal(prompts, 1);
   const controller = new AbortController();
   await assert.rejects(run(async () => { controller.abort(); return true; }, controller.signal), /abort/i);
   assert.equal(limiter.stats.inUse, 0);
@@ -204,10 +241,11 @@ test('native approval rejects unsafe edits and persistent grants and shows the e
   assert.equal(prompts, 1);
 });
 
-test('Codex rejects sandbox downgrades before sending the prompt', async t => {
+test('Codex rejects sandbox downgrades and unconfirmed ephemeral mode before sending the prompt', async t => {
   const { run, calls } = await setup(t);
   await assert.rejects(run([user('question')], { model: 'unsafe' }), /sandbox/);
-  assert.deepEqual((await calls()).map(c => c.method), ['thread/start']);
+  await assert.rejects(run([user('question')], { model: 'unconfirmed' }), /persistence/);
+  assert.deepEqual((await calls()).map(c => c.method), ['thread/start', 'thread/start']);
 });
 
 test('DSH approval grants only allowed-once for the current agent in a main turn', async () => {
@@ -345,7 +383,7 @@ test('DSH full access requires an explicit current selection owned by this sessi
 });
 
 test('native Codex reapplies session permissions on resume and interrupts active turns', async t => {
-  const { open, calls, dir } = await setup(t);
+  const { open, calls, dir } = await setup(t, true);
   let mode: Permission = 'workspace-write';
   const adapter = open(async () => false, async () => mode);
   t.after(() => adapter.dispose());

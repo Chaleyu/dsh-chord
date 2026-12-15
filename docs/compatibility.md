@@ -41,8 +41,8 @@ Single source of truth for the host and client contracts of dsh-chord. Keep it m
 
 - Antigravity uses `agy acp --stdio`. Chord uses DSH spawn for UI delegation and workflow roles. The workflow editor subscribes to the current session model directory. The host requires listProviders, listModels, resolveModelInfo and resolveCallConfig. The isolated dsh-skill-filesystem provider serves the packaged skills.
 - 工作流与界面委派使用 DSH 原生 spawn。编辑器订阅当前会话的模型目录，宿主检查提供方、模型列表、模型信息和调用配置接口。独立的 dsh-skill-filesystem 提供方加载随包技能。
-- Codex uses `codex app-server` over stdio. The native main model adapter requires `model/list`, `thread/start`, `thread/resume`, `thread/turns/list`, `turn/start` and `turn/interrupt`. Tested with CLI 0.177.4. DSH's one-shot Codex subagent is independent.
-- ACP 仅保留 Antigravity。原生 Codex 主模型使用独立的线程映射，主模型与官方子智能体可同时使用。旧版子代理卡片保留历史显示。
+- Codex uses `codex app-server` over stdio. The adapter requires `model/list`, `thread/start` with confirmed ephemeral mode, `turn/start` and `turn/interrupt`. Idle threads are bounded by pool size and released on agent disposal. Opt-in persistence also requires `thread/resume` and `thread/turns/list`. Tested with CLI 0.178.0-alpha.5. DSH's one-shot Codex subagent is independent.
+- ACP 仅保留 Antigravity。Codex 默认要求确认临时线程模式，空闲线程数受并发上限约束，智能体释放时关闭。显式开启持久化才使用独立线程映射和原生恢复接口。官方一次性 Codex 子智能体独立运行。
 
 ## ACP runtime
 
