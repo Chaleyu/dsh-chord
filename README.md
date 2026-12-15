@@ -14,6 +14,10 @@ Use Antigravity ACP and native Codex in DeepSeek Harness (DSH). Choose a model, 
 
 Use Node.js 22.13 or later and a [supported DSH version](docs/compatibility.md). Run `agy login` for Antigravity. Authenticate other agents with their own CLI.
 
+支持 DSH 0.3.0-rc.2，放行后续 0.3.x。若 DSH 在「插件 → 已安装」标记版本不兼容，请更新协奏曲并重启 DSH。原有配置会保留。
+
+DSH 0.3.0-rc.2 is supported and later 0.3.x versions can load. If Plugins → Installed reports an incompatible version, update Chord and restart DSH. Your settings are preserved.
+
 升级前备份配置。插件入口和设置命名空间统一为 `dsh-chord`。若桌面配置 `cordis.patch.yml` 中已有 `id: acp-bridge` 的覆盖项，请把该项的 ID 改为 `dsh-chord`，保留原配置。旧包 `dsh-acp-bridge` 和独立 `dsh-zui` 请先停用。模型选择器和额度圆环的显示偏好会自动迁移。
 
 Back up your profile. Update any existing `id: acp-bridge` override to `id: dsh-chord` and keep its settings. Disable the former `dsh-acp-bridge` package and standalone `dsh-zui` before enabling Chord. Picker and sidebar preferences migrate automatically.

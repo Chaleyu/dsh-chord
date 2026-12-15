@@ -11,6 +11,7 @@ const hosts = [
   ['0.2.3-alpha.4', '3'],
   ['0.3.0-alpha.1', '4'],
   ['0.3.0-rc.1', 'stable'],
+  ['0.3.0-rc.2', 'stable'],
 ] as const;
 
 async function checkHost(version: string, revision: string) {
@@ -30,10 +31,33 @@ async function checkHost(version: string, revision: string) {
     ], { cwd: workspace, stdio: 'inherit' });
     const local = createRequire(manifest);
     const load = (name: string) => import(pathToFileURL(local.resolve(name)).href);
-    const { evaluatePluginCompatibility, getDshRuntimeVersion } = await load('@deepseek-ai/dsh-app-boot');
+    const { evaluatePluginCompatibility, getDshRuntimeVersion, loadProfileDirectory } = await load('@deepseek-ai/dsh-app-boot');
     const plugin = local('dsh-chord/package.json');
     assert.equal(getDshRuntimeVersion(), version);
     assert.equal(evaluatePluginCompatibility(plugin), undefined);
+    for (const [name, range] of Object.entries(plugin.peerDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, plugin.engines.dsh, name);
+    }
+    if (version === '0.3.0-rc.2') {
+      for (const runtime of ['0.3.0-rc.3', '0.3.0', '0.3.12']) {
+        assert.equal(evaluatePluginCompatibility(plugin, {}, runtime), undefined, runtime);
+      }
+      for (const runtime of ['0.2.3-alpha.1', '0.3.0-beta.1', '0.4.0-alpha.1', '0.4.0', '1.0.0']) {
+        assert.equal(evaluatePluginCompatibility(plugin, {}, runtime)?.exempted, false, runtime);
+      }
+      const profile = { private: true, dsh: { profile: { bundles: [plugin.name] } } };
+      writeFileSync(manifest, JSON.stringify(profile));
+      const boot = () => loadProfileDirectory('dsh', workspace, manifest, { userLayer: false });
+      assert.deepEqual(boot().layers.map((layer: { packageName: string }) => layer.packageName), [plugin.name]);
+      const installed = local.resolve('dsh-chord/package.json');
+      writeFileSync(installed, JSON.stringify({ ...plugin, engines: { ...plugin.engines, dsh: '>=0.4.0' } }));
+      const refused = boot();
+      assert.equal(refused.layers.length, 0);
+      assert.equal(refused.skippedBundles[0]?.packageName, plugin.name);
+      assert.match(refused.skippedBundles[0].reason, /Update the plugin/i);
+      writeFileSync(installed, JSON.stringify(plugin));
+      assert.equal(boot().layers.length, 1);
+    }
     const entry = await load('dsh-chord');
     assert.equal(entry.name, plugin.name);
     assert.equal(typeof entry.apply, 'function');

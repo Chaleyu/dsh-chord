@@ -1,6 +1,6 @@
 {
   "name": "dsh-chord",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "icon": "./icon.svg",
   "description": "DSH Chord brings Antigravity ACP, native Codex, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",
@@ -15,7 +15,7 @@
   },
   "engines": {
     "node": ">=22.13.0",
-    "dsh": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1"
+    "dsh": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -72,12 +72,12 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.1",
     "@deepseek-ai/cosmokit": "^1.10.0-alpha.1",
-    "@deepseek-ai/dsh-attachment": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-subagent": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-util-values": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-web": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
+    "@deepseek-ai/dsh-attachment": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-subagent": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-util-values": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-web": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.20.0-alpha.1"
   },
   "peerDependenciesMeta": {

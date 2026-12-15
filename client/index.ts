@@ -12,6 +12,7 @@ type Dispose = () => void;
 
 type Scope = SettingsContext &
   Services & {
+    get(name: 'contextMenus'): { notify?(message: string): void } | undefined;
     inject(services: string[], run: (scope: Scope) => Dispose | void): unknown;
   };
 
@@ -29,6 +30,14 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        if (typeof ctx.slots?.register !== 'function' || typeof ctx.slots?.inject !== 'function' || typeof ctx.inject !== 'function') {
+          const message = document.documentElement.lang.toLowerCase().startsWith('zh')
+            ? '协奏曲界面与当前 DSH 不兼容，已暂停加载。请更新 dsh-chord 后重启 DSH。'
+            : 'Chord UI stopped because this DSH version is incompatible. Update dsh-chord and restart DSH.';
+          console.warn(message);
+          ctx.get?.('contextMenus')?.notify?.(message);
+          return;
+        }
         for (const key of ['model-picker', 'sidebar-quota']) {
           try {
             const saved = window.localStorage.getItem('acp-bridge:' + key);

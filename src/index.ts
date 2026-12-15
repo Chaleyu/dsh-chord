@@ -31,6 +31,21 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const settings = () => resolveBridgeConfig(config);
   const initial = settings();
 
+  const required = [
+    ['llm.registerConfigurableProviders', ctx.llm?.registerConfigurableProviders],
+    ['llm.registerAdapter', ctx.llm?.registerAdapter],
+    ['tools.register', ctx.tools?.register],
+    ['tools.get', ctx.tools?.get],
+    ['systemPrompt.section', ctx.systemPrompt?.section],
+  ] as const;
+  const missing: string[] = required.filter(([, method]) => typeof method !== 'function').map(([key]) => key);
+  if (initial.registerSubagentTools && typeof ctx.subagents?.startActivation !== 'function') missing.push('subagents.startActivation');
+  if (initial.searchOverride && typeof ctx.web?.registerSearchProvider !== 'function') missing.push('web.registerSearchProvider');
+  if (missing.length) {
+    ctx.logger?.warn?.('dsh-chord: incompatible DSH APIs (' + missing.join(', ') +
+      '). Chord did not start. Update dsh-chord and restart DSH. 协奏曲未启动，请更新插件后重启 DSH。');
+    return;
+  }
   const settingsNs = name;
 
   let disposed = false;
@@ -85,6 +100,10 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const mountSearchProvider = (enabled: boolean): void => {
     if (enabled) {
       if (disposeSearchProvider !== undefined) return;
+      if (typeof ctx.web?.registerSearchProvider !== 'function') {
+        ctx.logger?.warn?.('dsh-chord: web.registerSearchProvider unavailable. Update dsh-chord. 搜索接管已暂停，请更新插件。');
+        return;
+      }
       try {
         disposeSearchProvider = ctx.web.registerSearchProvider(searchProvider);
       } catch (error) {
@@ -98,6 +117,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   };
 
   const selectSearchProvider = async (enabled: boolean): Promise<void> => {
+    if (enabled && !disposeSearchProvider) return;
     try {
       const changed = await applySearchTakeover(providerSelectionEditor(ctx), enabled);
       if (changed.length > 0) {
@@ -135,6 +155,10 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const syncSubagent = (): void => {
     const enabled = settings().registerSubagentTools;
     if (enabled && disposeSubagent === undefined) {
+      if (typeof ctx.subagents?.startActivation !== 'function') {
+        ctx.logger?.warn?.('dsh-chord: subagents.startActivation unavailable. Update dsh-chord. 子智能体工具已暂停，请更新插件。');
+        return;
+      }
       disposeSubagent = registerAgySubagentTool(ctx, {
         providerId: initial.providerId,
         toolName: 'subagent_agy_ui',

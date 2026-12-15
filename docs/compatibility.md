@@ -4,9 +4,10 @@ Single source of truth for the host and client contracts of dsh-chord. Keep it m
 
 ## Supported dsh
 
-- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1`.
-- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4, 0.3.0-alpha.1 and 0.3.0-rc.1. The second argument to `scripts/check-host.ts` pins the Cordis family revision from each tag.
-- 开发依赖使用 0.3.0-alpha.1，桌面实测使用 0.2.3-alpha.2。`pnpm check:hosts` 在上述五组宿主依赖中分别安装插件包、验证加载条件、运行类型检查和测试。
+- `engines.dsh` and DSH peers use `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0`. DSH includes prereleases. Development uses 0.3.0-alpha.1. `pnpm check:hosts` loads the package and runs types and tests on 0.2.3-alpha.2, .3, .4, 0.3.0-alpha.1, 0.3.0-rc.1 and .2. Later 0.3.x builds are admitted provisionally.
+- 保留旧版支持，放行 0.3.0-rc.1 起的 0.3.x（含后续预发布版）。开发依赖为 0.3.0-alpha.1，以上六个版本纳入兼容性测试。后续 0.3.x 允许尝试加载，尚未逐版验证。
+- Without an explicit DSH exemption, `app-boot/src/profile.ts` skips an incompatible bundle before import. DSH reports an update recommendation and preserves the profile. The plugin cannot display its own notification before loading. On an admitted host, missing required methods stop the affected component before registration. The backend logs an update warning. The UI uses the host notification service when available and logs to the console. Method checks cannot detect all behavioral changes. When a required service is entirely absent, Cordis keeps the component inactive before its checks run.
+- 未设置 DSH 版本豁免时，超出范围的插件会在导入前被跳过，宿主报告更新建议并保留配置，插件自身无法弹窗。版本范围内若关键接口缺失，对应模块会在注册前停止。后端在日志中提示更新，界面端使用可用的宿主通知服务并写入控制台。接口检查无法识别所有行为变化。若整个必需服务缺失，Cordis 会让对应模块保持未激活，模块自身的检查不会运行。
 
 ## Client slot contracts
 

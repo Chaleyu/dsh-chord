@@ -773,3 +773,15 @@ test('Codex approvals keep native decisions and show multiline details only for 
   await actions.children[1].props.onClick();
   assert.deepEqual(decisions, ['rejected']);
 });
+
+test('incompatible client slots show an update notice before mounting any feature', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root), {});
+  const notices: string[] = [];
+  bundle.window.document.documentElement.lang = 'zh-CN';
+  bundle.module.apply({
+    slots: {}, get: (key: string) => key === 'contextMenus' ? { notify: (message: string) => notices.push(message) } : undefined,
+    inject: () => assert.fail('UI must not mount'),
+  });
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]!, /更新 dsh-chord/);
+});
