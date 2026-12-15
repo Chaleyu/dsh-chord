@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
-import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { LlmAdapter, LlmError, resolveRetryPolicy, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { findCodexCli, isExecutableFile } from '../binary.js';
 import { Semaphore, waitWithSignal } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
@@ -48,9 +48,13 @@ export class CodexAdapter extends LlmAdapter {
 
   override providerInfo(provider: string) { return { id: provider, name: 'Codex' }; }
 
+  override providerRetryPolicy() {
+    const policy = resolveRetryPolicy(undefined, CODEX);
+    return policy.mode === 'normal' ? { ...policy, retryableCodes: policy.retryableCodes.filter(code => code !== 'TIMEOUT') } : policy;
+  }
+
   override async listModels(_provider: string) {
-    if (Date.now() < this.#expires) return this.#models;
-    if (!this.#refresh) {
+    if (Date.now() >= this.#expires && !this.#refresh) {
       const signal = AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(this.settings().startupTimeoutMs)]);
       this.#refresh = discoverModels(this.binary, tmpdir(), signal).then(models => {
         this.#expires = Date.now() + 60_000;
@@ -58,7 +62,10 @@ export class CodexAdapter extends LlmAdapter {
         return models;
       }).finally(() => { this.#refresh = undefined; });
     }
-    return this.#refresh;
+    const models = await this.#refresh ?? this.#models;
+    const cap = this.settings().maxContextWindow;
+    return cap ? models.map(model => model.context && model.context.contextWindow > cap
+      ? { ...model, context: { contextWindow: cap } } : model) : models;
   }
 
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
@@ -77,14 +84,17 @@ export class CodexAdapter extends LlmAdapter {
     const controller = new AbortController();
     const signals = [this.#lifetime.signal, controller.signal];
     if (options.signal) signals.push(options.signal);
-    if (config.requestTimeoutMs) signals.push(AbortSignal.timeout(config.requestTimeoutMs));
+    const deadlineAt = config.requestTimeoutMs ? Date.now() + config.requestTimeoutMs : undefined;
+    const deadline = config.requestTimeoutMs ? AbortSignal.timeout(config.requestTimeoutMs) : undefined;
+    if (deadline) signals.push(deadline);
     const signal = AbortSignal.any(signals);
     const key = options.purpose === undefined && options.sessionId;
     const gate = key ? this.#sessions.get(key) ?? new Semaphore(1, this.settings) : undefined;
     if (key && gate) this.#sessions.set(key, gate);
-    const unlock = await gate?.acquire(signal);
-    if (key) this.#active.set(key, controller);
+    let unlock: (() => void) | undefined;
     try {
+      unlock = await gate?.acquire(signal);
+      if (key) this.#active.set(key, controller);
       this.limiter.setLimit(config.poolSize);
       let release: (() => void) | undefined = await this.limiter.acquire(signal);
       try {
@@ -102,13 +112,18 @@ export class CodexAdapter extends LlmAdapter {
           return converted;
         });
         yield* runCodex(options, {
-          binary: this.binary, mode, cwd, stateDir, signal, config, convert, idle: this.#idle,
+          binary: this.binary, mode, cwd, stateDir, signal, deadlineAt, config, convert, idle: this.#idle,
           handoffs: this.#handoffs,
           approval: workspace && options.sessionId && options.purpose === undefined ? this.approver?.(options) : undefined,
         });
       } finally { release?.(); }
+    } catch (error) {
+      if (deadline?.aborted && signal.reason === deadline.reason) {
+        throw new LlmError(`Codex request timed out / Codex 请求超时 (${config.requestTimeoutMs} ms)`, 'TIMEOUT', { cause: error });
+      }
+      throw error;
     } finally {
-      if (key) this.#active.delete(key);
+      if (key && unlock) this.#active.delete(key);
       unlock?.();
       if (key && gate && !gate.stats.inUse && !gate.stats.queued) this.#sessions.delete(key);
     }

@@ -3,6 +3,15 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync } from 'node:fs
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 
+if (process.argv[2] === 'debug' && process.argv[3] === 'models') {
+  console.log(JSON.stringify({ models: [
+    { slug: 'small', context_window: 272000, effective_context_window_percent: 95 },
+    { slug: 'large', context_window: 500000, max_context_window: 872000, effective_context_window_percent: 95 },
+    { slug: 'private', context_window: 900000 },
+    { slug: 'unknown', context_window: 800000 },
+  ] }));
+  process.exit(0);
+}
 if (process.argv[2] !== 'app-server') throw new Error('expected app-server');
 const send = (frame: object) => console.log(JSON.stringify(frame));
 let threadId = '';
@@ -23,11 +32,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   const reply = (result: object) => send({ id, result });
   if (method === 'initialize') reply({ userAgent: 'fixture' });
+  else if (method === 'config/read') reply({ config: { model_context_window: null } });
   else if (method === 'model/list') {
     const model = params.cursor ? 'large' : 'small';
     reply({ data: [{ model, displayName: model, supportedReasoningEfforts: [
       { reasoningEffort: 'low' }, { reasoningEffort: 'high' },
-    ], defaultReasoningEffort: 'low' }, { model: 'hidden', hidden: true }], nextCursor: params.cursor ? null : 'more' });
+    ], defaultReasoningEffort: 'low' }, params.cursor ? { model: 'unknown' } : { model: 'hidden', hidden: true }],
+    nextCursor: params.cursor ? null : 'more' });
   } else if (method?.startsWith('thread/') || method?.startsWith('turn/')) {
     appendFileSync('calls.jsonl', line + '\n');
     const policy = {
@@ -69,6 +80,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (params.input[0].text === 'wait') {
         send({ method: 'item/agentMessage/delta', params: { ...base, delta: 'pending' } });
+        continue;
+      }
+      if (params.input[0].text === 'overflow') {
+        send({ method: 'turn/completed', params: { threadId, turn: {
+          id: turn.id, status: 'failed', error: { codexErrorInfo: 'contextWindowExceeded' },
+        } } });
         continue;
       }
       if (params.input[0].text === 'fail') turn.status = 'failed';

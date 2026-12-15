@@ -7,7 +7,7 @@ import { blocksToPlainText, cleanSystemPromptText, extractSystemPrompt } from '.
 import type { ImageRelay } from '../tools/image-understanding.js';
 import type { Approval, Permission } from './approval.js';
 import type { ResolvedBridgeConfig } from '../types.js';
-import { type Handoffs, type ParkedServers, toolBlock, toolDirectory } from './tools.js';
+import { autoReviewInstructions, type Handoffs, type ParkedServers, toolBlock, toolDirectory } from './tools.js';
 import { CodexServer } from './server.js';
 
 interface Binding {
@@ -44,6 +44,7 @@ interface SessionOptions {
   idle: ParkedServers<IdleThread>;
   convert?: ImageRelay;
   signal: AbortSignal;
+  deadlineAt?: number;
   mode: Permission;
   approval?: Approval;
   handoffs: Handoffs;
@@ -52,7 +53,7 @@ interface SessionOptions {
 export async function* runCodex(options: GenerateOptions, session: SessionOptions): AsyncGenerator<StreamChunk> {
   const { binary, cwd, stateDir, signal } = session;
   const { sessionId, messages, model, reasoningEffort } = options;
-  const { resumeSessions, codexPersistThreads, poolSize, idleTtlMs, requestTimeoutMs, maxToolOutputBytes } = session.config;
+  const { resumeSessions, codexPersistThreads, poolSize, idleTtlMs, maxToolOutputBytes } = session.config;
   const key = options.purpose === undefined ? sessionId : undefined;
   const persistent = Boolean(key && resumeSessions && codexPersistThreads);
   const file = join(stateDir, hash([sessionId, cwd, process.env.CODEX_HOME]) + '.json');
@@ -90,8 +91,8 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         config: workspace ? { sandbox_workspace_write: {
           writable_roots: [], network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true,
         } } : undefined,
-        developerInstructions: [system, auto
-          ? 'Use only dsh_ tools for commands and file changes so DSH can review each operation. Stop if unavailable or denied.'
+        developerInstructions: options.purpose !== undefined ? system : [system, auto
+          ? autoReviewInstructions(tools)
           : 'Use dsh_ tools for DSH operations and apply_patch for native file edits. Respect denied actions.'].filter(Boolean).join('\n\n'),
       };
       const openThread = async (method: 'thread/start' | 'thread/resume', params: Record<string, unknown>) => {
@@ -163,11 +164,12 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
         yield { type: 'tool-call-delta', index, id: block.id, name: block.name, argumentsDelta: block.arguments };
         yield { type: 'block-end', index, block };
         signal.throwIfAborted();
+        const expiresAt = session.deadlineAt ?? Date.now() + 1_800_000;
         session.handoffs.park(sessionId, {
           server, stream, threadId, request, block, cwd, model, fingerprint: handoffFingerprint, prefix: hash(history),
-        }, requestTimeoutMs || 1_800_000);
+        }, Math.max(1, expiresAt - Date.now()));
         parked = true;
-        yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { response: { threadId, callId: block.id } } };
+        yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { response: { threadId, callId: block.id, expiresAt } } };
         return;
       }
       if (!answer) yield { type: 'block-start', blockType: 'text', index: 0 };

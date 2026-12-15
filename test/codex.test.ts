@@ -44,7 +44,7 @@ async function setup(t: TestContext, codexPersistThreads?: boolean) {
   return { dir, settings, limiter, open, run, calls };
 }
 
-test('native Codex registers in the DSH model menu with paginated models and reasoning efforts', async t => {
+async function register(t: TestContext) {
   const { settings, limiter } = await setup(t);
   const ctx = new Context();
   const llm = ctx.plugin(LlmRuntime);
@@ -52,7 +52,20 @@ test('native Codex registers in the DSH model menu with paginated models and rea
   const handle = ctx.plugin({ inject: ['llm'], apply(scope) { registerCodex(scope, settings, limiter); } });
   t.after(() => handle.dispose());
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual((await ctx.llm.listModels(provider)).map(item => item.id), ['small', 'large']);
+  return { ctx, settings, limiter };
+}
+
+test('native Codex registers in the DSH model menu with paginated models and reasoning efforts', async t => {
+  const { ctx, settings } = await register(t);
+  assert.deepEqual((await ctx.llm.listModels(provider)).map(item => item.id), ['small', 'large', 'unknown']);
+  const capacity = async (id: string) => (await ctx.llm.resolveModelInfo(provider, id)).context?.contextWindow;
+  assert.equal(await capacity('small'), 258400);
+  assert.equal(await capacity('unknown'), undefined);
+  assert.equal(await capacity('large'), 475000);
+  settings().maxContextWindow = 300000;
+  assert.equal(await capacity('large'), 300000);
+  settings().maxContextWindow = 0;
+  assert.equal(await capacity('large'), 475000);
   const resolved = await ctx.llm.resolveCallConfig({ provider, model });
   assert.equal(resolved.model, model);
 });
@@ -66,7 +79,7 @@ test('Codex reuses private threads by default and rebuilds from DSH history afte
   const controller = new AbortController();
   await turn([history[0]!], { signal: controller.signal });
   controller.abort();
-  await turn([user('side')], { purpose: 'ephemeral' });
+  await turn([user('side')], { purpose: 'ephemeral', system: 'Classify only.' });
   await turn(history);
   await turn([user('other')], { sessionId: 'other' as typeof sessionId });
   await turn([...history, assistant, user('third')]);
@@ -76,6 +89,10 @@ test('Codex reuses private threads by default and rebuilds from DSH history afte
   await run(history);
   const rpc = await calls();
   const turns = rpc.filter(c => c.method === 'turn/start');
+  const side = rpc.filter(c => c.method === 'thread/start')[1].params;
+  assert.equal(side.developerInstructions, 'Classify only.');
+  assert.equal(side.sandbox, 'read-only');
+  assert.equal(side.approvalPolicy, 'never');
   assert.equal(turns.length, 7);
   assert.equal(new Set(turns.map(c => c.params.threadId)).size, 6);
   assert.equal(turns[0].params.threadId, turns[2].params.threadId);
@@ -120,11 +137,29 @@ test('Codex interrupted or failed turns release slots and do not advance saved h
   await assert.rejects(Array.fromAsync(stream), /abort/i);
   adapter.dispose();
   await assert.rejects(run([user('fail')]), /failed/);
+  await assert.rejects(run([user('overflow')]), { code: 'CONTEXT_WINDOW_EXCEEDED' });
   await run([user('question')]);
   assert.equal(limiter.stats.inUse, 0);
   const rpc = await calls();
   assert.ok(rpc.some(row => row.method === 'turn/interrupt'));
   assert.ok(!rpc.some(row => row.method === 'thread/resume'));
+});
+
+test('DSH receives Codex timeouts without automatically replaying the request', async t => {
+  const { ctx, settings, limiter } = await register(t);
+  const policy = ctx.llm.providerRetryPolicy(provider);
+  assert.ok(policy.mode === 'normal' && !policy.retryableCodes.includes('TIMEOUT'));
+  settings().requestTimeoutMs = 250;
+  const events = await Array.fromAsync(ctx.llm.stream({ provider, model, sessionId, messages: [user('wait')] }));
+  const end = events.at(-1);
+  assert.ok(end?.type === 'finish' && end.reason.kind === 'error');
+  assert.equal(end.reason.failure.code, 'TIMEOUT');
+  assert.match(end.reason.failure.message, /250 ms/);
+  assert.equal(limiter.stats.inUse, 0);
+  settings().requestTimeoutMs = 0;
+  const retry = await Array.fromAsync(ctx.llm.stream({ provider, model, sessionId, messages: [user('retry')] }));
+  const success = retry.at(-1);
+  assert.ok(success?.type === 'finish' && success.reason.kind === 'stop');
 });
 
 for (const status of ['missing', 'archived']) {
@@ -170,29 +205,42 @@ test('restarting with image history reuses the thread without repeating vision, 
   assert.equal((await calls()).filter(item => item.method === 'thread/start').length, 2);
 });
 
-test('Codex parks one native turn until DSH returns the matching result', async t => {
-  const { open, limiter, calls } = await setup(t);
-  const adapter = open();
-  t.after(() => adapter.dispose());
-  const options = { provider, model, sessionId, tools: [
-    { name: 'lookup', description: 'Lookup', parameters: { type: 'object' as const } },
-    { name: 'hidden', description: 'Hidden', parameters: { type: 'object' as const }, deferLoading: true as const },
-  ] };
-  const events = await Array.fromAsync(adapter.stream({ ...options, messages: [user('bridge')] }));
-  const end = events.find(e => e.type === 'block-end');
-  assert.ok(end?.block.type === 'tool-call');
-  const block = end.block;
-  assert.equal(block.name, 'lookup');
-  assert.equal(limiter.stats.inUse, 0);
-  const messages = [user('bridge'), createAssistantMessage({ content: [block], source: { provider, model } }),
-    createToolResultMessage({ callId: block.id, isError: false, content: [{ type: 'text', text: 'value' }] })];
-  const reply = await Array.fromAsync(adapter.stream({ ...options, messages }));
-  assert.deepEqual(reply.find(e => e.type === 'text-delta')?.text, 'value');
-  await assert.rejects(Array.fromAsync(adapter.stream({ ...options, messages })), /expired/);
-  const rpc = await calls();
-  assert.deepEqual(rpc.map(row => row.method), ['thread/start', 'turn/start']);
-  assert.deepEqual(rpc[0].params.dynamicTools.map((tool: {name: string}) => tool.name), ['dsh_lookup']);
-});
+for (const expired of [false, true]) {
+  test(expired ? 'Codex reports a late tool result as TIMEOUT without replay' : 'Codex resumes one native turn for a matching tool result', async t => {
+    const { open, limiter, calls, settings } = await setup(t);
+    if (expired) settings().requestTimeoutMs = 2000;
+    const adapter = open();
+    t.after(() => adapter.dispose());
+    const options = { provider, model, sessionId, tools: [
+      { name: 'lookup', description: 'Lookup', parameters: { type: 'object' as const } },
+      { name: 'hidden', description: 'Hidden', parameters: { type: 'object' as const }, deferLoading: true as const },
+    ] };
+    const events = await Array.fromAsync(adapter.stream({ ...options, messages: [user('bridge')] }));
+    const end = events.find(e => e.type === 'block-end');
+    assert.ok(end?.block.type === 'tool-call');
+    const block = end.block;
+    assert.equal(block.name, 'lookup');
+    assert.equal(limiter.stats.inUse, 0);
+    const finish = events.at(-1);
+    assert.ok(finish?.type === 'finish' && finish.replayState);
+    const source = { provider, model, replayState: finish.replayState };
+    const messages = [user('bridge'), createAssistantMessage({ content: [block], source }),
+      createToolResultMessage({ callId: block.id, isError: false, content: [{ type: 'text', text: 'value' }] })];
+    if (expired) {
+      const deadline = (finish.replayState.response as { expiresAt: number }).expiresAt;
+      assert.ok(Number.isSafeInteger(deadline));
+      await new Promise(resolve => setTimeout(resolve, deadline - Date.now() + 30));
+      await assert.rejects(Array.fromAsync(adapter.stream({ ...options, messages })), { code: 'TIMEOUT' });
+    } else {
+      const reply = await Array.fromAsync(adapter.stream({ ...options, messages }));
+      assert.deepEqual(reply.find(e => e.type === 'text-delta')?.text, 'value');
+      await assert.rejects(Array.fromAsync(adapter.stream({ ...options, messages })), /expired/);
+    }
+    const rpc = await calls();
+    assert.deepEqual(rpc.map(row => row.method), ['thread/start', 'turn/start', ...(expired ? ['turn/interrupt'] : [])]);
+    assert.deepEqual(rpc[0].params.dynamicTools.map((tool: {name: string}) => tool.name), ['dsh_lookup']);
+  });
+}
 
 test('native patches require explicit approval and abort stops a pending prompt', async t => {
   const { open, dir, limiter } = await setup(t);
@@ -387,7 +435,10 @@ test('native Codex reapplies session permissions on resume and interrupts active
   let mode: Permission = 'workspace-write';
   const adapter = open(async () => false, async () => mode);
   t.after(() => adapter.dispose());
-  const options = { provider, model, sessionId };
+  const options = { provider, model, sessionId, tools: [
+    { name: 'apply_patch', description: 'Edit', parameters: { type: 'object' as const } },
+    { name: 'write', description: 'Write', parameters: { type: 'object' as const }, deferLoading: true as const },
+  ] };
   await Array.fromAsync(adapter.stream({ ...options, messages: [user('question')] }));
   mode = 'danger-full-access';
   await Array.fromAsync(adapter.stream({ ...options, messages: history }));
@@ -407,4 +458,6 @@ test('native Codex reapplies session permissions on resume and interrupts active
   ]);
   assert.deepEqual(requests[0].params.runtimeWorkspaceRoots, [dir]);
   assert.match(requests[2].params.developerInstructions, /only dsh_/);
+  assert.match(requests[2].params.developerInstructions, /Add File patch through dsh_apply_patch/);
+  assert.doesNotMatch(requests[2].params.developerInstructions, /dsh_write/);
 });

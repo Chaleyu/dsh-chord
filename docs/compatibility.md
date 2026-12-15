@@ -44,6 +44,9 @@ Single source of truth for the host and client contracts of dsh-chord. Keep it m
 - Codex uses `codex app-server` over stdio. The adapter requires `model/list`, `thread/start` with confirmed ephemeral mode, `turn/start` and `turn/interrupt`. Idle threads are bounded by pool size and released on agent disposal. Opt-in persistence also requires `thread/resume` and `thread/turns/list`. Tested with CLI 0.178.0-alpha.5. DSH's one-shot Codex subagent is independent.
 - ACP 仅保留 Antigravity。Codex 默认要求确认临时线程模式，空闲线程数受并发上限约束，智能体释放时关闭。显式开启持久化才使用独立线程映射和原生恢复接口。官方一次性 Codex 子智能体独立运行。
 
+- For model switching, `compaction-basic` requires `context.contextWindow`. Match `model/list` IDs to `codex debug models`, honor `config/read` context overrides, the model maximum, effective percentage and Chord cap. Keep unavailable capacity unknown. Codex reports `TIMEOUT` without automatic replay and `CONTEXT_WINDOW_EXCEEDED` for native overflow. Auxiliary requests such as Auto review omit editing instructions.
+- 切换模型时，DSH 压缩模块要求目标模型提供上下文容量。按 ID 匹配 Codex 原始目录，结合配置覆盖、模型上限、有效比例和插件上限计算。缺少数据时不猜测。Codex 超时返回 `TIMEOUT` 且不自动重试，原生上下文溢出返回 `CONTEXT_WINDOW_EXCEEDED`。自动审查等辅助请求不附加编辑指令。
+
 ## ACP runtime
 
 - Only the agy driver opens local trajectory databases. Resume repairs inspect the suffix under a single transaction. History import targets a newly created session after closing it.

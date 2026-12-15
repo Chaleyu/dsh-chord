@@ -1,4 +1,6 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { promisify } from 'node:util';
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@deepseek-ai/dsh-llm';
 import { lineReader, parseFrame, record, type Frame } from '../acp-wire.js';
 import { decideApproval, type Approval } from './approval.js';
 import { AsyncEventQueue } from '../turn-queue.js';
@@ -10,6 +12,27 @@ type Notice = Extract<Frame, { method: string }>;
 export interface ToolRequest {
   params: Dict;
   reply: (text: string, success: boolean) => void;
+}
+
+function codexEnv() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/.test(key) && key !== 'OPENAI_API_KEY') delete env[key];
+  }
+  return env;
+}
+
+export async function rawModels(binary: string, cwd: string, signal: AbortSignal): Promise<unknown[]> {
+  try {
+    const { stdout } = await promisify(execFile)(binary, ['debug', 'models'], {
+      cwd, signal, env: codexEnv(), windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024 * 1024,
+    });
+    const result: unknown = JSON.parse(stdout);
+    if (record(result) && Array.isArray(result.models)) return result.models;
+  } catch {
+    signal.throwIfAborted();
+  }
+  return [];
 }
 
 export class CodexServer {
@@ -29,11 +52,7 @@ export class CodexServer {
     signal.throwIfAborted();
     this.#signal = signal;
     this.#cwd = cwd;
-    const env = { ...process.env };
-    for (const key of Object.keys(env)) {
-      if (/(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/.test(key) && key !== 'OPENAI_API_KEY') delete env[key];
-    }
-    this.#child = spawn(binary, ['app-server'], { cwd, env, stdio: 'pipe', windowsHide: true });
+    this.#child = spawn(binary, ['app-server'], { cwd, env: codexEnv(), stdio: 'pipe', windowsHide: true });
     this.#child.stderr.resume();
     const read = lineReader(line => this.#receive(parseFrame(line)));
     this.#child.stdout.on('data', (chunk: Buffer) => {
@@ -158,6 +177,9 @@ export class CodexServer {
         if (!record(result) || result.id !== turn.id) continue;
         this.#active = undefined;
         if (result.status !== 'completed') {
+          if (record(result.error) && result.error.codexErrorInfo === 'contextWindowExceeded') {
+            throw new LlmError('Codex context window exceeded / 超出 Codex 上下文容量', CONTEXT_WINDOW_EXCEEDED_CODE);
+          }
           const reason = record(result.error) ? result.error.message : result.status;
           throw new Error('Codex turn failed: ' + String(reason));
         }

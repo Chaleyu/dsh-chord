@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ToolCallId, type GenerateOptions, type ToolSchema } from '@deepseek-ai/dsh-llm';
+import { LlmError, ToolCallId, type GenerateOptions, type ToolSchema } from '@deepseek-ai/dsh-llm';
 import { record } from '../acp-wire.js';
 import { computeToolsFingerprint, encodeMcpToolName, sanitizeMcpToolArguments, truncateToolOutputUtf8 } from '../mcp-bridge.js';
 import { blocksToPlainText } from '../session-history.js';
@@ -16,6 +16,18 @@ export function toolDirectory(options: GenerateOptions) {
     return { type: 'function', name, description: tool.description, inputSchema: tool.parameters };
   });
   return { specs, byName, fingerprint: computeToolsFingerprint(active) };
+}
+
+export function autoReviewInstructions(tools: ReturnType<typeof toolDirectory>) {
+  const available = ['dsh_apply_patch', 'dsh_write', 'dsh_edit', 'dsh_read', 'dsh_bash'].filter(name => tools.byName.has(name));
+  return [
+    'DSH Auto review is active. The read-only sandbox applies to native Codex operations. DSH reviews host tool requests separately.',
+    'Use only dsh_ tools for commands and file changes. Never use native shell, native apply_patch or escalation.',
+    available.length ? 'Available DSH workspace tools include ' + available.join(', ') + '.' : '',
+    tools.byName.has('dsh_apply_patch') ? 'For new files prefer an Add File patch through dsh_apply_patch to avoid overwriting existing files.' : '',
+    'For an authorized change, submit the matching host tool request for review before concluding it is blocked. Report success only after the tool confirms it.',
+    'If the required tool is unavailable or the operation is denied, stop and report it. Never retry through another tool.',
+  ].filter(Boolean).join(' ');
 }
 
 export function toolBlock(request: ToolRequest, tools: ReturnType<typeof toolDirectory>) {
@@ -79,7 +91,14 @@ export class Handoffs extends ParkedServers<Handoff> {
     const last = messages.findLast(m => m.role === 'assistant');
     const call = last?.content.find(b => b.type === 'tool-call' && b.id.startsWith('codex-'));
     if (!pending) {
-      if (call && messages.at(-1)?.role === 'tool') throw new Error('Codex tool turn expired. Check the result before retrying.');
+      if (call?.type === 'tool-call' && messages.at(-1)?.role === 'tool') {
+        const replay = last?.source.replayState;
+        const response = record(replay) && record(replay.response) ? replay.response : undefined;
+        if (response?.callId === call.id && typeof response.expiresAt === 'number' && Date.now() >= response.expiresAt) {
+          throw new LlmError('Codex tool wait timed out. Check the result before retrying. / Codex 等待工具超时，重试前请核对执行结果。', 'TIMEOUT');
+        }
+        throw new Error('Codex tool turn expired. Check the result before retrying. / Codex 工具调用已失效，重试前请核对执行结果。');
+      }
       return;
     }
     const { block, server } = pending;

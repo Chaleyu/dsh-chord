@@ -98,7 +98,7 @@ export const Config = z.object({
     .max(2097152)
     .default(DEFAULT_MAX_CONTEXT_WINDOW)
     .volatile()
-    .description('Effective context window advertised to DSH so DSH compaction runs before `agy` hits its silent ~500k checkpoint (0 = uncapped).'),
+    .description('Cap the Antigravity and Codex context windows reported to DSH (0 = uncapped). / 向 DSH 报告的 Antigravity 和 Codex 上下文上限，0 不额外限制。'),
   resumeSessions: z
     .boolean()
     .default(true)
