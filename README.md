@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chaleyu/dsh-chord/main/icon.svg" width="176" height="176" alt="DSH Chord">
+  <img src="https://raw.githubusercontent.com/Chaleyu/dsh-chord/main/icon.svg" width="176" alt="DSH Chord">
 </p>
 
 # DSH Chord · 协奏曲
