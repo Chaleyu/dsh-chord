@@ -115,7 +115,10 @@ export async function* runCodex(options: GenerateOptions, session: SessionOption
           }
           if (record(last) && last.id === candidate.turnId && last.status === 'completed') threadId = candidate.threadId;
         } catch (error) {
-          if (!(error instanceof Error && /^Codex: (no rollout found for thread id|thread not found)/i.test(error.message))) throw error;
+          if (!(error instanceof Error)) throw error;
+          const archived = 'Codex: session ' + candidate.threadId + ' is archived';
+          if (!/^Codex: (no rollout found for thread id|thread not found)/i.test(error.message) &&
+              error.message !== archived && !error.message.startsWith(archived + '.')) throw error;
         }
       }
       const pending = candidate && threadId ? conversation.slice(candidate.count) : conversation;

@@ -44,7 +44,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ ...policy, thread: { id: threadId, ephemeral: params.ephemeral } });
     } else if (method === 'thread/resume') {
       threadId = params.threadId;
-      if (!existsSync(threadId)) send({ id, error: { code: -32600, message: 'no rollout found for thread id ' + threadId } });
+      if (existsSync(threadId + '.archived')) {
+        send({ id, error: { code: -32600, message: 'session ' + threadId + ' is archived. Run `codex unarchive ' + threadId + '` to unarchive it first.' } });
+      } else if (!existsSync(threadId)) send({ id, error: { code: -32600, message: 'no rollout found for thread id ' + threadId } });
       else reply({ ...policy, thread: { id: threadId, turns: [] } });
     } else if (method === 'thread/turns/list') {
       reply({ data: [JSON.parse(readFileSync(threadId, 'utf8'))] });

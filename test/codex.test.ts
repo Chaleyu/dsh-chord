@@ -1,5 +1,5 @@
 import { hostApproval, hostPermission, decideApproval, type Approval, type Permission } from '../dist/codex/approval.js';
-import { symlink, chmod, copyFile, mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
+import { symlink, chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
@@ -96,15 +96,21 @@ test('Codex interrupted or failed turns release slots and do not advance saved h
   assert.ok(!rpc.some(row => row.method === 'thread/resume'));
 });
 
-test('a missing native thread starts from DSH history and restores the new binding', async t => {
-  const { dir, run, calls } = await setup(t);
-  const thread = await run([user('question')]);
-  await unlink(join(dir, thread));
-  const replacement = await run(history);
-  assert.notEqual(replacement, thread);
-  assert.match((await calls()).at(-1).params.input[0].text, /question.*hello.*next/s);
-  assert.equal(await run([...history, assistant, user('continue')]), replacement);
-});
+for (const status of ['missing', 'archived']) {
+  test('DSH history restores a new binding when the native thread is ' + status, async t => {
+    const { dir, run, calls } = await setup(t);
+    const thread = await run([user('question')]);
+    const file = join(dir, thread);
+    const original = await readFile(file);
+    if (status === 'archived') await rename(file, file + '.archived');
+    else await unlink(file);
+    const replacement = await run(history);
+    assert.notEqual(replacement, thread);
+    assert.match((await calls()).at(-1).params.input[0].text, /question.*hello.*next/s);
+    assert.equal(await run([...history, assistant, user('continue')]), replacement);
+    if (status === 'archived') assert.deepEqual(await readFile(file + '.archived'), original);
+  });
+}
 
 test('restarting with image history reuses the thread without repeating vision, but a different attachment forks', async t => {
   const { open, limiter, calls } = await setup(t);
