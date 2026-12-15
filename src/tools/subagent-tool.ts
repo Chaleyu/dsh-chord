@@ -60,7 +60,31 @@ function withPartialText(error: string, output: readonly ContentBlock[]): string
   return text.length === 0 ? error : `${error}\nPartial output before the run ended:\n${text}`;
 }
 
-async function settleForeground(
+export const childOutput = {
+  schema: {
+    oneOf: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', required: true, const: 'continuable' },
+          subagentId: { type: 'string', required: true },
+        },
+      },
+      foregroundSchema,
+    ],
+  },
+  presentationMeta: receiptMeta,
+  render: (_args: unknown, value: {kind: 'foreground'; runId: string; output: JsonValue[]} | {kind: 'continuable'; subagentId: string}): ContentBlock[] => [{
+    type: 'text',
+    text:
+      value.kind === 'continuable'
+        ? `started subagent ${value.subagentId}`
+        : outputValueText(value.output),
+  }],
+} as const;
+
+export async function settleForeground(
   activation: SubagentActivation,
   signal: AbortSignal,
 ): Promise<{ kind: 'foreground'; runId: string; output: JsonValue[] }> {
@@ -134,29 +158,7 @@ export function registerAgySubagentTool(ctx: Context, options: SubagentToolOptio
               'Optional Antigravity model id for the subagent. Omit to use the plugin default model.',
           },
         },
-        output: {
-          schema: {
-            oneOf: [
-              {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  kind: { type: 'string', required: true, const: 'continuable' },
-                  subagentId: { type: 'string', required: true },
-                },
-              },
-              foregroundSchema,
-            ],
-          },
-          presentationMeta: receiptMeta,
-          render: (_args, value) => [{
-            type: 'text',
-            text:
-              value.kind === 'continuable'
-                ? `started subagent ${value.subagentId}`
-                : outputValueText(value.output),
-          }],
-        },
+        output: childOutput,
         isConcurrencySafe: () => true,
         async execute(args, exec) {
           const agent = exec.agent as

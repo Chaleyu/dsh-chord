@@ -112,6 +112,7 @@ test('apply mounts one configured route and releases tools on scope disposal', a
   ctx.provide('llm', {
     registerConfigurableProviders: register,
     registerAdapter(ids: string[]) { routes.push(...ids); return register(); },
+    listProviders: () => [], listModels: () => [], resolveModelInfo: register, resolveCallConfig: register,
   });
   ctx.provide('tools', { get: () => undefined, register(tool: { name: string }) { tools.add(tool.name); return () => tools.delete(tool.name); } });
   ctx.provide('web', { registerSearchProvider: register });
@@ -122,6 +123,8 @@ test('apply mounts one configured route and releases tools on scope disposal', a
       registerSubagentTools: true, searchOverride: false, cacheDir: scratch(t) });
     assert.deepEqual(routes, ['fixture']);
     assert.ok(tools.has('subagent_agy_ui'));
+    assert.ok(tools.has('subagent_chord'));
+    assert.ok(tools.has('chord_roles'));
   } finally {
     await ctx.fiber.dispose();
   }

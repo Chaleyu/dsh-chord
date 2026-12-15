@@ -1,3 +1,4 @@
+import { catalogStore, workflowEditor, workflowField, workflowCss, type Catalog } from './workflow';
 import { registerApproval, type ApprovalContext } from './approval';
 import { CURRENCY_PREF, displayCurrency } from './exchange';
 import type { ReactNode } from 'react';
@@ -13,8 +14,8 @@ import type { RequireModule } from './index';
 const FIELDS = ['poolSize', 'idleMinutes'] as const;
 
 type Agent = { id: string; name: string; provider: string };
-type FormScope = { configForms: { get(id: string): SettingsFormScope<unknown> | undefined } };
-type Projection = SettingsFormShell & { fields: Record<(typeof FIELDS)[number], SettingsFieldState> };
+type FormScope = { modelDirectories?: Catalog['models']; uiSession?: { adapter: { current: Catalog['main'] } }; configForms: { get(id: string): SettingsFormScope<unknown> | undefined } };
+type Projection = SettingsFormShell & { fields: Record<(typeof FIELDS)[number] | 'workflow', SettingsFieldState> };
 type PageProps = SettingsFormActions & { useAcpConfig?<T>(select: (value: Projection) => T): T };
 export type SettingsContext = ApprovalContext & {
   inject(services: string[], run: (scope: FormScope) => () => void): unknown;
@@ -45,6 +46,8 @@ function factory(require: RequireModule) {
   const QUOTA_PREF = 'dsh-chord:sidebar-quota';
 
   const h = React.createElement;
+  const WorkflowEditor = workflowEditor(React);
+  const catalog = catalogStore();
 
   const COPY = {
     zh: {
@@ -141,11 +144,11 @@ function factory(require: RequireModule) {
     if (typeof P.settingsNumberField !== 'function') return null;
     const form = new P.SettingsFormModel(
       formScope,
-      FIELDS.map((key) => P.settingsNumberField(key)),
+      [...FIELDS.map((key) => P.settingsNumberField(key)), workflowField],
     );
     const store = form.bind(() => {
       const projection: Projection = { ...form.shell(), fields: {} as Projection['fields'] };
-      for (const key of FIELDS) {
+      for (const key of [...FIELDS, 'workflow'] as const) {
         try {
           projection.fields[key] = form.field(key);
         } catch {
@@ -184,6 +187,11 @@ function factory(require: RequireModule) {
         }),
       );
     }
+    children.push(h(WorkflowEditor, {
+      key: 'workflow', field: state.fields.workflow, zh: t === COPY.zh, catalog,
+      disabled: !state.writable || state.saving,
+      edit: text => props.edit('workflow', text), reset: () => props.resetField('workflow'),
+    }));
     const labels = {
       save: t.save,
       saving: t.saving,
@@ -405,6 +413,7 @@ function factory(require: RequireModule) {
   }
 
   const CSS = [
+    ...workflowCss,
     '[data-slot="conversation.composer"]:has(.chord-approval) > [data-chain-overlay-fallback="conversation.composer"]{display:contents!important}',
     '.chord-approval{order:-1;flex:none;padding:4px calc(var(--dsh-composer-side-clearance,0px) + 16px) 6px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}',
     '.chord-approval section{margin:auto;max-width:var(--dsh-chat-content-width,740px)}',
@@ -463,6 +472,9 @@ function factory(require: RequireModule) {
     }
     let controller: ReturnType<typeof createConfigController> = null;
     if (typeof ctx.inject === 'function') {
+      ctx.inject(['modelDirectories', 'uiSession'], scope => {
+        return catalog.attach({ models: scope.modelDirectories, main: scope.uiSession?.adapter.current });
+      });
       ctx.inject(['configForms'], (scope) => {
         try {
           controller = createConfigController(scope);

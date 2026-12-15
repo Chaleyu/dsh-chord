@@ -15,7 +15,7 @@ async function checkHost() {
     const archive = execFileSync('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', workspace], { encoding: 'utf8' }).trim();
     const manifest = join(workspace, 'package.json');
     writeFileSync(manifest, JSON.stringify({ private: true, type: 'module' }));
-    const packages = ['app-boot', 'llm', 'attachment', 'subagent', 'tools', 'web', 'util-values'];
+    const packages = ['app-boot', 'skill-filesystem', 'llm', 'attachment', 'subagent', 'tools', 'web', 'util-values'];
     execFileSync('npm', [
       'install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
       ...packages.map(name => `@deepseek-ai/dsh-${name}@${version}`),
@@ -53,6 +53,23 @@ async function checkHost() {
     assert.match(refused.skippedBundles[0].reason, /Update the plugin/i);
     writeFileSync(installed, JSON.stringify(plugin));
     assert.equal(boot().layers.length, 1);
+    const { FileSystemSkillProvider } = await load('@deepseek-ai/dsh-skill-filesystem');
+    const { Context } = await load('@deepseek-ai/cordis');
+    const ctx = new Context();
+    const control = new AbortController();
+    try {
+      const provider = new FileSystemSkillProvider(ctx, { signal: control.signal, invalidate() {} }, {
+        providerName: 'dsh-chord', includeDefaultRoots: false, watch: false,
+        bundledSkillDir: join(workspace, 'node_modules/dsh-chord/skills'),
+      });
+      const skills = await provider.list({});
+      assert.deepEqual(skills.map((item: { name: string }) => item.name).sort(),
+        ['chord', 'chord-arena', 'chord-help', 'chord-plan', 'chord-review']);
+      for (const skill of skills) assert.equal((await provider.get(skill, {})).name, skill.name);
+    } finally {
+      control.abort();
+      await ctx.fiber.dispose();
+    }
     const entry = await load('dsh-chord');
     assert.equal(entry.name, plugin.name);
     assert.equal(typeof entry.apply, 'function');

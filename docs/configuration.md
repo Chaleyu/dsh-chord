@@ -1,8 +1,8 @@
 # 高级配置 / Advanced configuration
 
-在 DSH 配置中编辑已有的 `dsh-chord` 条目。日常设置只需在「设置 → 协奏曲」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
+在 DSH 配置中编辑已有的 `dsh-chord` 条目。日常设置只需在「设置 → 协奏曲」调整 `poolSize`、`idleMinutes` 和 `workflow`。变更挂载列表或额度路由后重新启用插件。
 
-Edit the existing `dsh-chord` entry in the DSH profile. **Settings → DSH Chord** exposes `poolSize` and `idleMinutes`. Re-enable the plugin after changing provider registrations or the quota route.
+Edit the existing `dsh-chord` entry in the DSH profile. **Settings → DSH Chord** exposes `poolSize`, `idleMinutes` and `workflow`. Re-enable the plugin after changing provider registrations or the quota route.
 
 ```yaml
 id: dsh-chord
@@ -76,7 +76,7 @@ The `codex-native` route reads models and reasoning levels from Codex. Codex own
 | --- | --- | --- |
 | `searchOverride` | `true` | 选择 agy 为全局搜索提供方，超时至少 300000 ms。关闭后仍可调用 `agy_web_search`。 / Select agy for global search with a minimum 300000 ms timeout. The standalone search tool remains available when disabled. |
 | `delegationGuide` | `true` | 注入委派指南。 / Provide delegation instructions. |
-| `registerSubagentTools` | `true` | 注册子代理工具。 / Register subagent tools. |
+| `registerSubagentTools` | `true` | 注册子代理和工作流工具。 / Register subagent and workflow tools. |
 | `readImageAgy` | `true` | 为文本模型启用图片转述和读图工具。 / Enable image relay and the image reader. |
 | `agyImageTool` | `true` | 启用 CLI 生图工具。 / Enable CLI image generation. |
 | `imageModel` | `''` | 留空沿用默认模型。 / Inherit the default model when empty. |

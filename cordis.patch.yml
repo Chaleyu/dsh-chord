@@ -2,3 +2,10 @@
     - id: dsh-chord
       name: dsh-chord
       config: {}
+    - id: dsh-chord-skills
+      name: "@deepseek-ai/dsh-skill-filesystem"
+      config:
+        providerName: dsh-chord
+        includeDefaultRoots: false
+        watch: false
+        bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-chord/package.json')), 'skills')

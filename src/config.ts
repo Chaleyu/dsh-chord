@@ -1,3 +1,4 @@
+import { defaultWorkflowText } from './workflow.js';
 import { DEFAULT_QUEUE_LIMIT, DEFAULT_QUEUE_TIMEOUT_MS } from './concurrency.js';
 import z from '@deepseek-ai/schemastery';
 import { isVolatile } from '@deepseek-ai/cosmokit';
@@ -117,11 +118,12 @@ export const Config = z.object({
     .default(true)
     .volatile()
     .description('Inject the subagent delegation guide into the system prompt (suppressed when the main model is Antigravity itself).'),
+  workflow: z.string().default(defaultWorkflowText).volatile().description('Chord workflow stages and model routes. / 协奏曲工作流阶段与模型路由。'),
   registerSubagentTools: z
     .boolean()
     .default(true)
     .volatile()
-    .description('Register subagent_agy_ui.'),
+    .description('Register subagent_agy_ui and Chord workflow tools.'),
   readImageAgy: z
     .boolean()
     .default(true)

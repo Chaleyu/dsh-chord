@@ -1,8 +1,9 @@
+import { registerWorkflow } from './tools/workflow.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import { AgyAcpAdapter } from './adapter.js';
 import { registerAcpProvider } from './providers.js';
-import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
+import { Config, unwrapVolatileConfig, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
 import { mountAgents } from './agents.js';
 import { mountZui } from './zui.js';
@@ -151,6 +152,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   };
   syncGuide();
 
+  let disposeWorkflow: (() => void) | undefined;
   let disposeSubagent: (() => void) | undefined;
   const syncSubagent = (): void => {
     const enabled = settings().registerSubagentTools;
@@ -159,14 +161,17 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
         ctx.logger?.warn?.('dsh-chord: subagents.startActivation unavailable. Update dsh-chord. 子智能体工具已暂停，请更新插件。');
         return;
       }
+      disposeWorkflow ??= registerWorkflow(ctx, () => unwrapVolatileConfig(config).workflow);
       disposeSubagent = registerAgySubagentTool(ctx, {
         providerId: initial.providerId,
         toolName: 'subagent_agy_ui',
         defaultModel: () => adapter.defaultModelId(),
         isAgySession: (sessionId) => tracker.isAgySession(sessionId),
       });
-    } else if (!enabled && disposeSubagent !== undefined) {
-      try { disposeSubagent(); } catch {}
+    } else if (!enabled) {
+      disposeWorkflow?.();
+      disposeWorkflow = undefined;
+      try { disposeSubagent?.(); } catch {}
       disposeSubagent = undefined;
     }
   };
@@ -254,6 +259,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     try { disposeSearchProvider?.(); } catch {}
     try { disposeGuide?.(); } catch {}
     try { disposeSubagent?.(); } catch {}
+    disposeWorkflow?.();
     try { disposeReadImage?.(); } catch {}
     try { disposeImageRelay?.(); } catch {}
     try { disposeAgyImage?.(); } catch {}

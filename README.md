@@ -8,6 +8,24 @@
 
 Use Antigravity ACP and native Codex in DeepSeek Harness (DSH). Choose a model, limit concurrency, customize the interface and check the current model’s balance or quota.
 
+## 个人工作流 / Personal workflow
+
+在「设置 → 协奏曲 → 工作流」中展开阶段。默认顺序为规划、实现、评审、验证。可增删或移动阶段，编辑角色名、指令、提供方、模型与推理强度，最后点击保存。留空的路由继承主模型。角色指令不改变 DSH 的实际权限，需要强制只读时请先切到「仅可查看」。
+
+Open Settings → DSH Chord → Workflow to edit the plan, build, review and verify stages. Add, remove or move stages, edit each role and instructions, select a provider, model and reasoning effort, then save. Empty routes inherit the main model. Role instructions do not enforce permissions. Select read-only in DSH when required.
+
+| 命令 / Command | 用途 / Purpose |
+| --- | --- |
+| `/chord` | 按个人流程完成任务 / Run the configured stages |
+| `/chord-plan` | 仅规划与设计验收条件 / Plan without implementation |
+| `/chord-arena` | 独立比较两个方案 / Compare independent proposals |
+| `/chord-review` | 审查改动与测试缺口 / Review changes and test gaps |
+| `/chord-help` | 查看角色与路由 / Inspect roles and routes |
+
+例如输入 `/chord 修复空列表闪烁并补回归测试`。主模型负责安排阶段、传递结果并决定是否停止，流程没有强制执行顺序。自动模式默认关闭，开启后对所有主会话生效。使用 DSH 原生子智能体，独立于 dsh-pstack，不读取其设置。请避免同时开启两套自动模式。
+
+Try `/chord Fix the empty list flicker and add a regression test`. The main model coordinates stages, passes results along and decides when to stop. Ordering is advisory. Automatic mode defaults off and applies to all main sessions when enabled. Chord uses DSH subagents independently of dsh-pstack and does not read its settings. Avoid enabling both automatic modes together.
+
 ## 安装 / Install
 
 需要 Node.js 22.13 或更新版本。支持的 DSH 版本见[兼容性说明](docs/compatibility.md)。使用 Antigravity 前先运行 `agy login`。其他代理使用各自的登录方式。

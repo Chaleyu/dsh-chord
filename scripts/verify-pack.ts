@@ -25,6 +25,8 @@ const required = [
   'docs/configuration.md',
   'docs/compatibility.md',
   'cordis.patch.yml',
+  'dist/tools/workflow.js', 'dist/workflow.js',
+  'skills/chord/SKILL.md', 'skills/chord-plan/SKILL.md', 'skills/chord-arena/SKILL.md', 'skills/chord-review/SKILL.md', 'skills/chord-help/SKILL.md',
   'dist/index.js',
   'dist/index.d.ts',
   'dist/core.js',
