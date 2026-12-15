@@ -14,9 +14,9 @@ Use Antigravity ACP and native Codex in DeepSeek Harness (DSH). Choose a model, 
 
 Use Node.js 22.13 or later and a [supported DSH version](docs/compatibility.md). Run `agy login` for Antigravity. Authenticate other agents with their own CLI.
 
-支持 DSH 0.3.0-rc.2，放行后续 0.3.x。若 DSH 在「插件 → 已安装」标记版本不兼容，请更新协奏曲并重启 DSH。原有配置会保留。
+仅维护当前 DSH 版本 0.3.0-rc.2，允许后续 0.3.x 尝试加载。若 DSH 在「插件 → 已安装」标记版本不兼容，请更新协奏曲并重启 DSH。原有配置会保留。
 
-DSH 0.3.0-rc.2 is supported and later 0.3.x versions can load. If Plugins → Installed reports an incompatible version, update Chord and restart DSH. Your settings are preserved.
+Only the current DSH release (0.3.0-rc.2) is maintained. Later 0.3.x builds can attempt to load. If Plugins → Installed reports an incompatible version, update Chord and restart DSH. Your settings are preserved.
 
 升级前备份配置。插件入口和设置命名空间统一为 `dsh-chord`。若桌面配置 `cordis.patch.yml` 中已有 `id: acp-bridge` 的覆盖项，请把该项的 ID 改为 `dsh-chord`，保留原配置。旧包 `dsh-acp-bridge` 和独立 `dsh-zui` 请先停用。模型选择器和额度圆环的显示偏好会自动迁移。
 
@@ -110,12 +110,12 @@ The default check covers agy. Add `--all` to query the Codex model catalog witho
 pnpm install --frozen-lockfile
 pnpm check
 pnpm coverage
-pnpm check:hosts
+pnpm check:host
 ```
 
-`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:hosts` 逐个验证五个支持的 DSH 版本。运行 `pnpm coverage` 查看已加载宿主模块的行、分支和函数覆盖率。`dist/` 和 `client.js` 不纳入版本控制。可运行 `pnpm build` 在本地生成，`npm pack` 也会自动构建。
+`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:host` 在当前 DSH 版本上验证插件安装包。运行 `pnpm coverage` 查看已加载宿主模块的行、分支和函数覆盖率。`dist/` 和 `client.js` 不纳入版本控制。可运行 `pnpm build` 在本地生成，`npm pack` 也会自动构建。
 
-`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:hosts` validates the packed plugin against all five supported DSH versions. Run `pnpm coverage` for line, branch and function coverage of loaded host modules. Generated `dist/` and `client.js` are excluded from version control. Run `pnpm build` to generate them locally. `npm pack` builds them automatically.
+`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:host` validates the packed plugin against the current DSH release. Run `pnpm coverage` for line, branch and function coverage of loaded host modules. Generated `dist/` and `client.js` are excluded from version control. Run `pnpm build` to generate them locally. `npm pack` builds them automatically.
 
 ```bash
 profile="$HOME/.dsh/profiles/desktop"

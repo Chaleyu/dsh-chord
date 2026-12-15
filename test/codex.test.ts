@@ -329,6 +329,10 @@ test('DSH full access requires an explicit current selection owned by this sessi
   assert.equal(await hostPermission(ctx, options), 'read-only');
   initial = false;
   assert.equal(await hostPermission(ctx, options), 'danger-full-access');
+  const isOwnSeq = session.isOwnSeq;
+  Reflect.deleteProperty(session, 'isOwnSeq');
+  assert.equal(await hostPermission(ctx, options), 'read-only');
+  session.isOwnSeq = isOwnSeq;
   assert.equal(await hostPermission(ctx, { ...options, purpose: 'ephemeral' }), 'read-only');
   own = false;
   assert.equal(await hostPermission(ctx, options), 'read-only');

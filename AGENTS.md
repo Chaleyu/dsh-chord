@@ -98,7 +98,7 @@ Complete ALL of these before ANY commit:
 
 ## Compatibility - Important!
 
-- MUST install and work correctly on every supported `@deepseek-ai/dsh` release, with no regressions in runtime dependencies, message parsing, or any user-visible behavior.
+- Maintain only the current DSH release. Advance the development pins, minimum host version, peers and package checks together. Keep runtime capability guards for newer builds.
 - **`docs/compatibility.md` is the single source of truth** — supported set, slot contracts, config namespace, vendored provenance, backend adapters and the verification gates. Read it BEFORE any compatibility-relevant change, and keep it current and minimal.
 - Consider updating dependencies to the latest version where possible — deepseek-harness evolves rapidly.
 

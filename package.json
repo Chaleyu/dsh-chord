@@ -1,6 +1,6 @@
 {
   "name": "dsh-chord",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "icon": "./icon.svg",
   "description": "DSH Chord brings Antigravity ACP, native Codex, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",
@@ -15,7 +15,7 @@
   },
   "engines": {
     "node": ">=22.13.0",
-    "dsh": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0"
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -66,19 +66,19 @@
     "doctor": "pnpm build && node dist/cli.js doctor",
     "prepack": "pnpm build >&2",
     "check": "node --experimental-strip-types scripts/security-audit.ts && pnpm typecheck && pnpm test && node --experimental-strip-types scripts/verify-pack.ts",
-    "check:hosts": "pnpm build && node --experimental-strip-types scripts/check-host.ts",
-    "coverage": "pnpm build && node --experimental-strip-types --experimental-test-coverage --test-coverage-include='dist/**/*.js' --test --test-force-exit test/*.test.ts"
+    "coverage": "pnpm build && node --experimental-strip-types --experimental-test-coverage --test-coverage-include='dist/**/*.js' --test --test-force-exit test/*.test.ts",
+    "check:host": "pnpm build && node --experimental-strip-types scripts/check-host.ts"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.1",
-    "@deepseek-ai/cosmokit": "^1.10.0-alpha.1",
-    "@deepseek-ai/dsh-attachment": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-subagent": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-util-values": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-web": ">=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || >=0.3.0-rc.1 <0.4.0-0",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.1"
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/cosmokit": "^1.10.0",
+    "@deepseek-ai/dsh-attachment": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-subagent": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-web": ">=0.3.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/schemastery": "^3.20.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-attachment": {
@@ -86,16 +86,16 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.4",
-    "@deepseek-ai/cosmokit": "1.10.0-alpha.4",
-    "@deepseek-ai/dsh-attachment": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-subagent": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-util-values": "0.3.0-alpha.1",
-    "@deepseek-ai/dsh-web": "0.3.0-alpha.1",
-    "@deepseek-ai/schemastery": "3.20.0-alpha.4",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/cosmokit": "1.10.0",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-subagent": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@lobehub/icons-static-svg": "1.107.0",
     "@types/node": "^22.13.0",
     "@types/react": "^19.3.3",

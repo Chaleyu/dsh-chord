@@ -144,7 +144,7 @@ export async function hostPermission(ctx: Context, options: GenerateOptions): Pr
   if (!record(spec) || spec.sandbox !== mode) return 'read-only';
   if (mode === 'workspace-write') return spec.approval === 'ask' ? mode : 'read-only';
   if (spec.approval !== 'never' || ctx.get('approval')?.overrideOf?.(session) !== 'never') return 'read-only';
-  if (!('readEvents' in session) || typeof session.readEvents !== 'function') return 'read-only';
+  if (typeof session.readEvents !== 'function' || typeof session.isOwnSeq !== 'function') return 'read-only';
   const events: unknown = await session.readEvents();
   if (!Array.isArray(events)) return 'read-only';
   let previous: unknown;

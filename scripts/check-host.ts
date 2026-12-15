@@ -4,30 +4,24 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } fr
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import pkg from '../package.json' with { type: 'json' };
 
-const hosts = [
-  ['0.2.3-alpha.2', '1'],
-  ['0.2.3-alpha.3', '2'],
-  ['0.2.3-alpha.4', '3'],
-  ['0.3.0-alpha.1', '4'],
-  ['0.3.0-rc.1', 'stable'],
-  ['0.3.0-rc.2', 'stable'],
-] as const;
+const deps = pkg.devDependencies;
+const version = deps['@deepseek-ai/dsh-llm'];
 
-async function checkHost(version: string, revision: string) {
+async function checkHost() {
   const workspace = mkdtempSync(resolve('.tmp/host.'));
   try {
     const archive = execFileSync('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', workspace], { encoding: 'utf8' }).trim();
     const manifest = join(workspace, 'package.json');
     writeFileSync(manifest, JSON.stringify({ private: true, type: 'module' }));
-    const suffix = revision === 'stable' ? '' : '-alpha.' + revision;
     const packages = ['app-boot', 'llm', 'attachment', 'subagent', 'tools', 'web', 'util-values'];
     execFileSync('npm', [
-      'install', revision === 'stable' ? '--prefer-online' : '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
+      'install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
       ...packages.map(name => `@deepseek-ai/dsh-${name}@${version}`),
-      ...['group', 'loader', 'include'].map(name => `@deepseek-ai/cordis-plugin-${name}@1.2.0${suffix}`),
-      `@deepseek-ai/cordis@4.2.0${suffix}`, `@deepseek-ai/cosmokit@1.10.0${suffix}`,
-      `@deepseek-ai/schemastery@3.20.0${suffix}`,
+      ...['group', 'loader', 'include'].map(name => `@deepseek-ai/cordis-plugin-${name}@1.2.0`),
+      ...(['@deepseek-ai/cordis', '@deepseek-ai/cosmokit', '@deepseek-ai/schemastery'] as const)
+        .map(name => name + '@' + deps[name]),
     ], { cwd: workspace, stdio: 'inherit' });
     const local = createRequire(manifest);
     const load = (name: string) => import(pathToFileURL(local.resolve(name)).href);
@@ -38,26 +32,27 @@ async function checkHost(version: string, revision: string) {
     for (const [name, range] of Object.entries(plugin.peerDependencies)) {
       if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, plugin.engines.dsh, name);
     }
-    if (version === '0.3.0-rc.2') {
-      for (const runtime of ['0.3.0-rc.3', '0.3.0', '0.3.12']) {
-        assert.equal(evaluatePluginCompatibility(plugin, {}, runtime), undefined, runtime);
-      }
-      for (const runtime of ['0.2.3-alpha.1', '0.3.0-beta.1', '0.4.0-alpha.1', '0.4.0', '1.0.0']) {
-        assert.equal(evaluatePluginCompatibility(plugin, {}, runtime)?.exempted, false, runtime);
-      }
-      const profile = { private: true, dsh: { profile: { bundles: [plugin.name] } } };
-      writeFileSync(manifest, JSON.stringify(profile));
-      const boot = () => loadProfileDirectory('dsh', workspace, manifest, { userLayer: false });
-      assert.deepEqual(boot().layers.map((layer: { packageName: string }) => layer.packageName), [plugin.name]);
-      const installed = local.resolve('dsh-chord/package.json');
-      writeFileSync(installed, JSON.stringify({ ...plugin, engines: { ...plugin.engines, dsh: '>=0.4.0' } }));
-      const refused = boot();
-      assert.equal(refused.layers.length, 0);
-      assert.equal(refused.skippedBundles[0]?.packageName, plugin.name);
-      assert.match(refused.skippedBundles[0].reason, /Update the plugin/i);
-      writeFileSync(installed, JSON.stringify(plugin));
-      assert.equal(boot().layers.length, 1);
+    for (const [name, pin] of Object.entries(deps)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(pin, version, name);
     }
+    for (const runtime of ['0.3.0-rc.3', '0.3.0', '0.3.1-rc.1', '0.3.12']) {
+      assert.equal(evaluatePluginCompatibility(plugin, {}, runtime), undefined, runtime);
+    }
+    for (const runtime of ['0.2.3', '0.3.0-rc.1', '0.4.0-alpha.1', '0.4.0', '1.0.0']) {
+      assert.equal(evaluatePluginCompatibility(plugin, {}, runtime)?.exempted, false, runtime);
+    }
+    const profile = { private: true, dsh: { profile: { bundles: [plugin.name] } } };
+    writeFileSync(manifest, JSON.stringify(profile));
+    const boot = () => loadProfileDirectory('dsh', workspace, manifest, { userLayer: false });
+    assert.deepEqual(boot().layers.map((layer: { packageName: string }) => layer.packageName), [plugin.name]);
+    const installed = local.resolve('dsh-chord/package.json');
+    writeFileSync(installed, JSON.stringify({ ...plugin, engines: { ...plugin.engines, dsh: '>=0.4.0' } }));
+    const refused = boot();
+    assert.equal(refused.layers.length, 0);
+    assert.equal(refused.skippedBundles[0]?.packageName, plugin.name);
+    assert.match(refused.skippedBundles[0].reason, /Update the plugin/i);
+    writeFileSync(installed, JSON.stringify(plugin));
+    assert.equal(boot().layers.length, 1);
     const entry = await load('dsh-chord');
     assert.equal(entry.name, plugin.name);
     assert.equal(typeof entry.apply, 'function');
@@ -78,7 +73,4 @@ async function checkHost(version: string, revision: string) {
 }
 
 mkdirSync('.tmp', { recursive: true });
-const [version, revision] = process.argv.slice(2);
-if (version && revision) await checkHost(version, revision);
-else if (version) throw new Error('Expected a DSH version and Cordis revision');
-else for (const [version, revision] of hosts) await checkHost(version, revision);
+await checkHost();
